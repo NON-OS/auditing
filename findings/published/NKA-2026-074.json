@@ -1,0 +1,41 @@
+{
+  "id": "NKA-2026-074",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-11-30",
+    "published": "2026-12-01"
+  },
+  "severity": "informational",
+  "cvss": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "title": "Kernel RSA-PSS verify tests bit 0 instead of bit 7 of the encoded message: about half of all valid signatures are rejected and an invalid one is accepted (no caller)",
+  "component": "crypto/asymmetric/rsa pss",
+  "confidence": "confirmed",
+  "adversary": "A1",
+  "preconditions": [
+    "Some future or out-of-tree code must call verify_pss or verify_pss_sha384; grep over src/ finds no caller outside src/crypto/asymmetric/rsa"
+  ],
+  "location": "kernel:src/crypto/asymmetric/rsa/pss.rs:76; kernel:src/crypto/asymmetric/rsa/pss.rs:118-124; kernel:src/crypto/asymmetric/rsa/pss.rs:189; kernel:src/crypto/asymmetric/rsa/pss.rs:226-232; kernel:src/crypto/asymmetric/rsa/pss.rs:52-54; kernel:src/crypto/asymmetric/rsa/mod.rs:42",
+  "description": "With top_bits = 8*em_len - em_bits, which is 1 for 2048, 3072 and 4096-bit moduli, verify_pss checks the top bits with mask = 0xFFu8 >> (8 - top_bits) = 0x01 (pss.rs:120-122; same at :228-230 in verify_pss_sha384). RFC 8017 section 9.1.2 requires the leftmost 8*em_len - em_bits bits of the encoded message to be zero, which is mask 0xFF << (8 - top_bits) = 0x80. The signer clears the right bit (pss.rs:52-54: masked_db[0] &= 0xFF >> top_bits = 0x7F). So the verifier rejects a valid signature whenever bit 0 of masked_db[0] is set (about half) and accepts an encoded message with bit 7 set and bit 0 clear.",
+  "impact": "No attacker-reachable effect shown: no function in src/ calls verify_pss or verify_pss_sha384 (re-export at rsa/mod.rs:42 only). Accepting a bit-7-set message is not a forgery; the signer's private key is still needed to produce the message. If code began to call it, about half of valid RSA-PSS signatures would be refused. No test covers it: userland/crypto_proofs has a sign-only PSS test.",
+  "scenario": [
+    "A caller verifies an RSA-PSS signature from another implementation with a 2048-bit key.",
+    "About half of valid signatures fail the top-bits test."
+  ],
+  "evidence": {
+    "reproduced": true,
+    "steps": [
+      "Worker (ws19 run 4, host): Wycheproof rsa_pss SHA-256/MGF1-SHA-256/32 and SHA-384/48 vectors against the real kernel source in a copy of userland/crypto_proofs: 826 vectors, 196 deviations, of which 192 valid rejected and 4 invalid (tcId 94, 3072-bit) accepted. Control with both masks changed to 0xFF << (8 - top_bits) in the copy only: 0 deviations.",
+      "Refuter R-1123-0600 (own harness and own Wycheproof extraction): reproduced with the same classes, per-size counts differ slightly from the worker's (194 valid rejected, 2 invalid accepted after narrowing).",
+      "Lead re-read pss.rs at b3dd1fa37ce2e32e3cb2f6a462081fefede4df40 on 2026-11-30: the mask lines are 122 and 230 and the signer clears at 54 (the worker cited 117-124, 226-232 and 46-48; the lines above are the lead's). Lead grep for callers in src/ found none. The lead ran nothing.",
+      "NOT done: out-of-tree users; keys of bit lengths not a multiple of 8."
+    ]
+  },
+  "remediation": "Change both masks to 0xFFu8 << (8 - top_bits); add the Wycheproof PSS vectors to userland/crypto_proofs; or remove the unused RSA API.",
+  "status": "open"
+}

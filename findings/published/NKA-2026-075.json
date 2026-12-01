@@ -1,0 +1,41 @@
+{
+  "id": "NKA-2026-075",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-11-30",
+    "published": "2026-12-01"
+  },
+  "severity": "informational",
+  "cvss": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "title": "Kernel RSA-OAEP decrypt returns the wrong plaintext for every message and does not check the padding, despite a comment claiming constant-time Manger protection (no caller)",
+  "component": "crypto/asymmetric/rsa oaep",
+  "confidence": "confirmed",
+  "adversary": "A1",
+  "preconditions": [
+    "Some future or out-of-tree code must call oaep_decrypt or rsa::decrypt; grep over src/ finds no caller outside src/crypto/asymmetric/rsa"
+  ],
+  "location": "kernel:src/crypto/asymmetric/rsa/oaep.rs:66-69; kernel:src/crypto/asymmetric/rsa/oaep.rs:78; kernel:src/crypto/asymmetric/rsa/oaep.rs:104-121; kernel:src/crypto/asymmetric/rsa/oaep.rs:141-144; kernel:src/crypto/asymmetric/rsa/mod.rs:35",
+  "description": "Three defects in oaep_decrypt. (1) ct_select_usize builds its mask as (mask as usize).wrapping_neg() from a u8 (oaep.rs:141-144); for 0xFF this is 0x...FF01, not all ones, so the selected index mixes the two operands; it is called at line 112, so sep_idx is wrong for almost every message. (2) found_sep |= is_one & (!found_sep.wrapping_sub(1)) at line 114 stays 0 while found_sep is 0 (0u8.wrapping_sub(1) is 0xFF and its complement 0), so found_sep is never set; in_padding (line 116) is always 0 and the checks at lines 117 and 121 never fire: a non-zero byte in the padding string and a missing 0x01 separator are not detected. (3) The ciphertext integer is passed to the private operation with no check that it is below n (line 78). The comment at lines 66-68 claims constant-time validation to prevent Manger's attack.",
+  "impact": "No attacker-reachable effect shown: no code in src/ calls oaep_decrypt or rsa::decrypt. If a caller used it, decryption would return garbage and the padding would be unauthenticated. rsa::encrypt pads with PKCS#1 v1.5 type 2 while rsa::decrypt is OAEP, so the pair is not inverse. No test covers decrypt.",
+  "scenario": [
+    "A caller decrypts a valid OAEP ciphertext produced by another implementation.",
+    "It gets a wrong buffer; an invalid padding is accepted."
+  ],
+  "evidence": {
+    "reproduced": true,
+    "steps": [
+      "Worker (ws19 run 4, host): Wycheproof rsa_oaep_2048_sha256_mgf1sha256 against the real kernel source in a copy of userland/crypto_proofs: 29 vectors run, 8 valid all decrypt to wrong bytes, 7 invalid accepted (tcId 16-20, 27). Controls in the copy: fixing the mask gives 9 valid ok; also fixing the separator search leaves only tcId 27 (ciphertext >= n).",
+      "Refuter R-1123-0600 (own harness): reproduced; 10 valid vectors wrong plaintext, 6 InvalidOaepPadding and tcId 27 accepted.",
+      "Lead re-read oaep.rs at b3dd1fa37ce2e32e3cb2f6a462081fefede4df40 on 2026-11-30: line numbers above are the lead's (the worker cited 105-115, 139-144). Lead grep for callers in src/ found none. The lead ran nothing.",
+      "NOT done: labelled OAEP vectors (the function supports the empty label only); out-of-tree users."
+    ]
+  },
+  "remediation": "Sign-extend the u8 mask when widening it (mask as i8 as isize as usize); set found_sep by OR-ing is_one when not yet found; check c < n; add Wycheproof OAEP vectors to crypto_proofs; or remove the unused RSA encrypt/decrypt API.",
+  "status": "open"
+}

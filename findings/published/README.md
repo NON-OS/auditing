@@ -2,11 +2,14 @@
 
 Every finding of this audit is published here when it is confirmed, with its evidence, and updated when the maintainers fix it, accept the risk or dispute it. [docs/disclosure.md](../../docs/disclosure.md) has the rules.
 
-26 published: 26 open.
-By severity: 1 high, 1 medium, 11 low, 13 informational.
+29 published: 29 open.
+By severity: 1 high, 1 medium, 12 low, 15 informational.
 
 | ID | Title | Severity | Status | Published |
 |---|---|---|---|---|
+| [NKA-2026-075](NKA-2026-075.md) | Kernel RSA-OAEP decrypt returns the wrong plaintext for every message and does not check the padding, despite a comment claiming constant-time Manger protection (no caller) | informational | open | 2026-12-01 |
+| [NKA-2026-074](NKA-2026-074.md) | Kernel RSA-PSS verify tests bit 0 instead of bit 7 of the encoded message: about half of all valid signatures are rejected and an invalid one is accepted (no caller) | informational | open | 2026-12-01 |
+| [NKA-2026-073](NKA-2026-073.md) | Developer-root enrolment confirmation code is six digits and the request that arms it has no rate limit, so its only holder can enrol a root of its own choice without a person | low | open | 2026-12-01 |
 | [NKA-2026-055](NKA-2026-055.md) | The bootloader's formal proof of its TPM rollback-floor response handling checks the response for well-formedness but never asserts that a successful response code is actually required | informational | open | 2026-11-24 |
 | [NKA-2026-054](NKA-2026-054.md) | The bootloader's own dependency lockfile carries nine unsound-crate advisories and one yanked crate that the project's supply-chain gate never checks | informational | open | 2026-11-24 |
 | [NKA-2026-053](NKA-2026-053.md) | The repository's own static release-checks script fails at the release commit, and no CI workflow runs it | informational | open | 2026-11-24 |
