@@ -1,0 +1,44 @@
+{
+  "id": "NKA-2026-069",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-11-30",
+    "published": "2026-12-01"
+  },
+  "severity": "medium",
+  "cvss": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:H",
+  "title": "Two threads of one capsule calling MkMmap at the same fixed address both succeed; the first call's frames are orphaned for good, also after the capsule ends",
+  "component": "MkMmap (syscall), paging manager install and records, exit teardown",
+  "confidence": "confirmed",
+  "adversary": "A1",
+  "preconditions": [
+    "A capsule holding Memory (MkMmap, MkMunmap) and IPC (MkThreadSpawn); the smallest image capability set 0x18 carries both by the cap table (not booted with a real 0x18 capsule; the test capsule had 0x119)",
+    "Two CPUs so two calls can overlap"
+  ],
+  "location": "kernel:src/syscall/microkernel/memory/mmap.rs:62-65; kernel:src/syscall/microkernel/memory/va/any_mapped.rs:24-29; kernel:src/syscall/microkernel/memory/va/map_fresh.rs:29-32; kernel:src/kernel_core/surface_registry/pin/busy.rs:40-45,54-57; kernel:src/memory/paging/manager/mapping/install.rs:58-60; kernel:src/memory/paging/manager/mapping/map.rs:59-63; kernel:src/memory/paging/manager/mapping/unmap.rs:35-36; kernel:src/memory/paging/manager/address_space/teardown.rs:53-82",
+  "description": "sys_mmap with a caller-chosen address refuses a range if any page is present (any_mapped, mmap.rs:62-64; the comment at :59-61 says this is to avoid overwriting a PTE and orphaning a frame) and then calls map_fresh (mmap.rs:65). The test walks one page at a time, each under its own short take of the paging lock (any_mapped.rs:24-29); nothing is held between the test and the mapping. map_fresh takes a 'busy' ticket (map_fresh.rs:31), but busy::begin only pushes an entry (busy.rs:40-45) and the only reader, busy_over (busy.rs:54-57), is used by the surface registry, not by MkMmap. So two threads of one process calling MkMmap(X, n) at the same moment both pass the test. install_mapping reads the old leaf only to decide whether a TLB flush is owed and overwrites it (install.rs:58-60), and map_page replaces the page record (map.rs:61-63). The frame installed first is then named by no page table and no record. MkMunmap frees the frame the leaf names (unmap.rs:35-36) and exit teardown frees only what the tables map (teardown.rs:53-82), so the orphaned frame stays allocated until reboot. The allocator-chosen path has the same test-then-map gap (kernel:src/process/core/pcb_reserve_unmapped.rs:35-43 per the candidate; not re-read for this file).",
+  "impact": "Availability. One capsule with Memory and one thread removed 1,572,844 kB of an 8 GiB guest's 3.18 GB of free memory in about 16 s (about 98 MiB/s under KVM) and the memory stayed gone after the capsule exited. Ending or restarting the capsule does not return it; only a reboot does. Other capsules' mappings are then refused. No read or write of another capsule's memory was found: the lost frames are never handed out again. Behaviour at zero free frames was not observed.",
+  "scenario": [
+    "The capsule starts a second thread (MkThreadSpawn).",
+    "Both threads call MkMmap(0x5c0000000000, 1 MiB, write) at the same moment; in 1536 of 1560 rounds both returned the address.",
+    "The capsule calls MkMunmap on the range once per round, freeing only the frame set the leaf names; the other call's 256 frames are lost each round.",
+    "The capsule exits; free memory stays down."
+  ],
+  "evidence": {
+    "reproduced": true,
+    "steps": [
+      "Worker run 11, boot o26a (development build of b3dd1fa, test capsule caps 0x119, scratch keys, libtpms doCheck=false, q35 KVM, --smp 26 --mem 8G): serial '[R11-ORPHAN] done. rounds, both, one, none, mem_free_kb at the start, now, lost kB, kB of 1 MiB x both: 1560 1536 24 0 3184948 1612104 1572844 1572864'; free memory unchanged (1615912 kB) to 150 s of uptime after MkExit(0).",
+      "Independent rerun by refuter R-1130-0605 on the audit host (fresh clone, fresh build, fresh keys, applied the worker's test diff unchanged): boot race26 printed 'done ... 1564 1536 28 0 3184952 1612108 1572844 1572864', free memory stable to 130 s after the test capsule was gone. Control boot ctl27 (--smp 27, two addresses): lost -12 kB, 1536 two-success rounds, free memory stable after exit. 0 PANIC / FATAL in all boots.",
+      "Lead re-read of the cited lines at b3dd1fa37ce2e32e3cb2f6a462081fefede4df40 in a detached checkout: mmap.rs:59-65, any_mapped.rs:24-29, map_fresh.rs:29-32, busy.rs:40-57, install.rs:58-60, map.rs:59-63, unmap.rs:34-37, teardown.rs:53-82 say what the description states. The lead did not boot anything.",
+      "NOT done: the clipboard capsule (caps 0x18) as caller or the declared-manifest kill rule (kernel:src/syscall/contract/dispatch.rs:52-62) for a real 0x18 capsule; the machine at zero free frames; one CPU; a native vCPU count (26/27 vCPUs ran on 24 host threads); the allocator-chosen path; branch main. The refuter reran the worker's own harness, not an independently written test."
+    ]
+  },
+  "remediation": "Make the installer refuse a present leaf for a fresh mapping (return an error and let the caller free its frame), or hold one per-address-space lock from the any_mapped test to the last install. Apply the same to the allocator-chosen path.",
+  "status": "open"
+}
