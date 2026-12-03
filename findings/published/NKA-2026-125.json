@@ -1,0 +1,43 @@
+{
+  "id": "NKA-2026-125",
+  "title": "net.anon OP_CLOSE_CIRCUIT lets any caller tear down circuits that carry no other caller stream, including idle and just-built circuits, using sequential circuit ids",
+  "component": "userland capsule_net_anon (server close_circuit)",
+  "severity": "low",
+  "confidence": "supported",
+  "adversary": "A1",
+  "preconditions": [
+    "A capsule that holds IPC and the Network capability, which the kernel requires to message net.anon",
+    "Not reproduced"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:userland/capsule_net_anon/src/server/dispatch.rs:44; kernel:userland/capsule_net_anon/src/server/handlers/close.rs:52-75; kernel:userland/capsule_net_anon/src/stream/owned.rs:62-66; kernel:userland/capsule_net_anon/src/circuit/create.rs:48-51; kernel:userland/capsule_net_anon/src/server/handlers/status.rs:24-38; kernel:userland/capsule_net_anon/src/server/runner.rs:49-57; kernel:src/services/registry/policy.rs:26-38",
+  "cvss": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N",
+  "description": "close_circuit takes a u32 id and refuses only when no circuit has that id or when carries_others() is true (close.rs:52-60). carries_others() is true only if a stream on the circuit has a different owner (owned.rs:62-67), so a circuit with no streams passes, as does one with only the caller streams. The purpose and stage of the circuit are not checked. The handler then sends DESTROY and removes the circuit (close.rs:61-73). dispatch runs it for every sender with no further test (dispatch.rs:44). Circuit ids are 0x8000_0000 | a counter that starts at 1 (create.rs:48-52), and OP_STATUS gives the circuit count to any caller (status.rs:24-38), so ids need no blind search.",
+  "impact": "A local capsule that holds Network can destroy idle, warm or just-built circuits on demand, and by polling ids can destroy each new circuit as it appears, so other callers keep getting E_NO_CIRCUIT on stream open. Forced churn also causes more circuit builds, which are visible to the network. Circuits that carry another caller stream are protected. Availability only.",
+  "scenario": [
+    "The capsule reads the circuit count with OP_STATUS and derives ids from the sequential counter.",
+    "It sends OP_CLOSE_CIRCUIT for an id while no other caller has a stream on it.",
+    "net.anon sends DESTROY and drops the circuit; the next caller must wait for a rebuild or fails."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "The sweep read close_circuit and carries_others and named the missing owner test for empty circuits.",
+      "An independent review confirmed the kernel gate is Network plus IPC (policy.rs:26-38), that sender 0 is dropped in the serve loop (runner.rs:49-57), that ids are sequential, and that circuits carrying another owner stream are refused. It found no creator record on circuits.",
+      "No boot was done.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Record the pid that created or first used a circuit and let OP_CLOSE_CIRCUIT act only on circuits that carry at least one stream of the caller and none of anyone else, or restrict the operation to the SOCKS front or an administrative capability.",
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

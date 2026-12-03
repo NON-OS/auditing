@@ -1,0 +1,40 @@
+{
+  "id": "NKA-2026-149",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-11-24",
+    "published": "2026-12-03"
+  },
+  "severity": "informational",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "title": "The CI job proof-crates-kani stops at mechanism_proofs, which does not compile under the pinned Kani, so the crates after it are never checked",
+  "component": "CI (proof-crates-kani job)",
+  "confidence": "confirmed",
+  "adversary": "A4",
+  "preconditions": [
+    "None for an attacker; this is a CI coverage gap"
+  ],
+  "location": "kernel:.github/workflows/verify.yml:98-126; kernel:userland/nonos_pixel_rows/src/level.rs:52-58; kernel:userland/mechanism_proofs/Cargo.toml:17",
+  "description": "The job runs set -euo pipefail and loops cargo kani over a list of crates with no || true and no continue-on-error (verify.yml:112-124). mechanism_proofs depends on nonos_pixel_rows (Cargo.toml:17), which calls __cpuid and __cpuid_count outside unsafe (level.rs:53,56,57); under Kani 0.67.0 this is a compile error. The loop therefore ends there, and wallet_proofs, arch_paging_proofs, nonos-attest-path and the bootloader's boot_proofs are not reached. The job has a 30 minute limit (verify.yml:100) and the first crate, kernel_proofs, did not finish in 15 minutes on a 4 core machine, so the job may stop even earlier. net_proofs and usb_proofs contain no harness and their step passes while checking nothing.",
+  "impact": "The capability ceiling proof and the others listed are not machine checked by this job as written. The proofs themselves hold when the build is fixed (see the control). No runtime effect. What GitHub's runners do was not checked, since no run history was available.",
+  "scenario": [
+    "The CI job runs as written.",
+    "It fails at mechanism_proofs, or times out before that, and later crates are not run."
+  ],
+  "evidence": {
+    "reproduced": true,
+    "steps": [
+      "An independent session ran the CI loop crate by crate with Kani 0.67.0 without stopping on failure. It printed: kernel_proofs rc=124 after 900 s; net_proofs and usb_proofs no harnesses found; driver_proofs 1 verified; nvme_proofs 5; usb_msc_proofs 5; virtio_blk_proofs 5; virtio_net_proofs 1; e1000_proofs 3; rtl8139_proofs 4; xhci_proofs 3; sync_proofs 4; mechanism_proofs rc=1 error[E0133]: call to unsafe function core::arch::x86_64::__cpuid ... userland/nonos_pixel_rows/src/level.rs:53:8, could not compile nonos_pixel_rows.",
+      "Control in a scratch copy: with the three calls wrapped in unsafe, cargo kani in mechanism_proofs printed Complete - 21 successfully verified harnesses, 0 failures, 21 total.",
+      "Not done: wallet_proofs, arch_paging_proofs, nonos-attest-path and boot_proofs in this loop; the Actions history."
+    ]
+  },
+  "remediation": "Wrap the cpuid calls in unsafe blocks, split the job so each crate has its own step and time limit, fail on a crate with no harness, and keep the slow kernel_proofs harness out of the shared time budget.",
+  "status": "open"
+}

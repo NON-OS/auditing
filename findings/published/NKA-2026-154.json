@@ -1,0 +1,42 @@
+{
+  "id": "NKA-2026-154",
+  "title": "net.nym allows one destination for the whole machine: any Network holder that binds one and keeps its session open makes every other capsule's bind answer busy",
+  "component": "net.nym session table (capsule_net_nym set_destination)",
+  "severity": "informational",
+  "confidence": "supported",
+  "adversary": "A1",
+  "preconditions": [
+    "The capsule holds Network, which reaching net.nym requires",
+    "The attacker binds a destination before the shipped client does, or after its session rotates"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:userland/capsule_net_nym/src/server/handlers/set_destination.rs:36-45; kernel:userland/capsule_net_nym/src/state/table/sphinx.rs:31-37; kernel:userland/capsule_net_nym/src/server/reap.rs:31-47; kernel:userland/capsule_socks5/src/nym/session.rs:52-56; kernel:userland/capsule_socks5/src/nym/session.rs:88-95; kernel:src/services/registry/policy.rs:20-38",
+  "cvss": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "description": "OP_SET_DESTINATION answers busy when any session holds a destination and the caller's own session has none (set_destination.rs:43-45). The count is over all sessions whatever their owner (sphinx.rs:31-33). A comment says this is deliberate because a pushed message carries no session id (set_destination.rs:40-42). Sessions are closed only when the owner is no longer alive (reap.rs:31-47); no idle expiry was found. The SOCKS front binds a destination on the first connection and after each rotation, and its own comment says net.nym refuses a second one as busy (socks5 session.rs:52-56); if the bind fails it returns no session (session.rs:92-95). Reaching net.nym needs Network (services/registry/policy.rs:26-38).",
+  "impact": "A capsule that already holds Network can keep the SOCKS front and any other client off the anonymity transport for as long as it lives. Availability of one transport among capsules that already hold Network.",
+  "scenario": [
+    "A capsule with Network opens a net.nym session and binds a destination.",
+    "It keeps the session open.",
+    "Every other client's OP_SET_DESTINATION returns busy."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "Read the files at the audited commit; an independent check traced the SOCKS front as the victim and did not run anything.",
+      "On a development build booted by the audit team, a non-admin Network holder opened a session and its bind was answered 24 (busy) after another process had bound a destination. In a later boot the same holder won the bind on try 92,884 after 92,883 busy answers, once the shipped SOCKS front had rotated, and held it for 40 seconds. The shipped client's refusal during that hold was not observed.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Scope the destination per session with an identifier in pushed messages, or reclaim destinations from idle sessions and cap how long one holder keeps it.",
+  "dates": {
+    "reported": "2026-11-20",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

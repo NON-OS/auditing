@@ -1,0 +1,46 @@
+{
+  "id": "NKA-2026-098",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "severity": "low",
+  "cvss": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N",
+  "title": "The browser's rule index removes duplicate class tokens in quadratic time before any budget applies, so one element with a 1 MiB class attribute can stall the browser capsule",
+  "component": "capsule_browser CSS rule index (candidates)",
+  "confidence": "supported",
+  "adversary": "A2",
+  "preconditions": [
+    "A web page the user opens in the browser capsule, whose author sheet holds at least one class selector (so the class index is not empty)",
+    "One element with a class attribute of up to 1 MiB made of distinct tokens",
+    "The cost was estimated from operation counts and was not measured",
+    "Not run"
+  ],
+  "location": "kernel:userland/capsule_browser/src/browser/css/rule_index/candidates.rs:36-41; kernel:userland/capsule_browser/src/browser/css/apply_rules/scan.rs:39-50; kernel:userland/capsule_browser/src/browser/css/budget.rs:47-60; kernel:userland/capsule_browser/src/browser/html/tokenizer/limits.rs:24; kernel:userland/capsule_browser/src/browser/html/tokenizer/attr_value.rs:46; kernel:userland/capsule_browser/src/browser/dom/limits.rs:31; kernel:userland/capsule_browser/src/browser/fetch/constants.rs:17",
+  "description": "For each element the cascade calls index.candidates (scan.rs:48). When the node has a class attribute and the index holds class rules, candidates walks the tokens and, for token i, re-splits the whole attribute and checks the first i tokens for a duplicate with split_whitespace().take(i).any(...) (candidates.rs:36-41). With n distinct tokens that is about n squared over 2 token steps. Attribute values up to 1 MiB are kept (limits.rs:24, attr_value.rs:46), so one element can carry about 2.6e5 distinct 3-character tokens, which is about 3.4e10 steps. The cascade budget is taken only after candidates returns (scan.rs:50, budget.rs:47-54) and counts matcher steps and bucket sizes, not this loop. Nothing in the loop counts steps. The guard that the class index is not empty is met by any class selector in the page's own stylesheet. A per-tag attribute count cap of 64 is irrelevant because one attribute is enough, and duplicate tokens would short-circuit, so the attacker uses distinct ones.",
+  "impact": "CPU stall of the browser capsule during the cascade, potentially long for one element. Only that capsule is affected. No memory corruption or leak was found.",
+  "scenario": [
+    "A page has a stylesheet with one class selector and an element with class=\"t1 t2 ... tn\" of about 1 MiB of distinct tokens.",
+    "The cascade calls candidates for that element, and the duplicate check runs about 3.4e10 token steps.",
+    "The capsule does not respond for the duration."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "An initial read-only review found the quadratic duplicate check and left open the attribute length cap and how often candidates runs.",
+      "An independent second review confirmed the chain at the audited commit and tried: the attribute length cap (1 MiB admits about 2.6e5 distinct tokens), the attribute count cap (irrelevant), the class guard (met by any class selector), the cascade budget (checked after candidates returns), and the duplicate short circuit (helps only for early duplicates). The finding on selectedness matching in the same capsule is a different code path.",
+      "Not checked: the class matcher's own cost.",
+      "Not done: nothing was run or timed; the host test on a 1 MiB class of distinct 3-character tokens would measure it.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Remove duplicates with a small hash set or a sorted vector of hashes built once per node, and cap the number of class tokens the index looks at, for example the first 256, charging the rest to the cascade budget. A regression test would call candidates on a node with a 1 MiB class of distinct tokens and assert a bounded time.",
+  "status": "open"
+}

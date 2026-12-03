@@ -1,0 +1,35 @@
+{
+  "id": "NKA-CLOSED-2026-194",
+  "title": "Crypto syscall handlers do not wipe key copies on the stack, but the heap half is wiped on free and the stack needs a second bug",
+  "component": "kernel crypto syscalls",
+  "claim": "The crypto syscall handlers keep caller supplied keys and derived secrets in ordinary locals and vectors and do not clear them, unlike the machine key handler.",
+  "location": "kernel:src/syscall/dispatch/crypto/aead/decrypt.rs:27-41; kernel:src/syscall/dispatch/crypto/primitives/ecdh.rs:15-39; kernel:src/syscall/dispatch/crypto/machine_key.rs:51-55",
+  "affected": {
+    "release": true,
+    "main": false,
+    "main_checked": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "why_not_a_finding": "Informational. The stack half is true at the commit: the 32 byte key and nonce arrays and the X25519 values are plain locals that are not wiped (kernel:src/syscall/dispatch/crypto/aead/decrypt.rs:28-35), while machine_key.rs wipes its key (kernel:src/syscall/dispatch/crypto/machine_key.rs:51-55). The heap half is wrong: the global allocator zeroes every freed block when HEAP_ZERO_ON_FREE is set (kernel:src/memory/heap/types/dealloc_impl.rs:67-69), it starts true (kernel:src/memory/heap/manager/globals.rs:25) and nothing clears it. The secrets are the caller's own, and reading leftover stack bytes needs a separate kernel read bug that was not found, so nothing is gained. Wrapping the arrays in a zeroising type is a hygiene fix.",
+  "routes_tried": [
+    "Checked the allocator free path and found it zeroes freed blocks while the flag is on, and found no caller that turns it off.",
+    "Covered the ciphertext, HKDF, HMAC and capsule request vectors under the same property.",
+    "Confirmed the stack arrays are not wiped and that the machine key handler wipes at lines 51-55, not 46-50 as the candidate cited.",
+    "Noted the early return in free for a corrupted block header needs heap corruption first.",
+    "The crypto capsule side in userland was not read.",
+    "Checked the published and private lists for a duplicate and found none."
+  ],
+  "evidence": {
+    "checked_independently": true,
+    "steps": [
+      "Re-read every cited line in a detached checkout of the release commit and compared it with the refuter's reasoning. This was code reading at the commit and nothing was run.",
+      "The refuter's own check was also static reading; no kernel boot, test or fuzzing was done for this closed case."
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "closed": "2026-12-03"
+  }
+}

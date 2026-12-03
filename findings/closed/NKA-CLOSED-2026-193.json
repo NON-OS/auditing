@@ -1,0 +1,32 @@
+{
+  "id": "NKA-CLOSED-2026-193",
+  "title": "SeqLock writer does not order its data store after the odd sequence store (duplicate of NKA-2026-038)",
+  "component": "kernel sequence lock",
+  "claim": "The candidate said that the sequence lock writer stores the sequence odd with Release ordering and then does a plain data store that may be reordered before it, so a reader can accept a torn value.",
+  "location": "kernel:src/sys/sync/seqlock/write.rs:27-36; kernel:src/sys/sync/seqlock/read.rs:27-42; kernel:src/sys/sync/seqlock/state.rs:25-32",
+  "affected": {
+    "release": true,
+    "main": false,
+    "main_checked": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "why_not_a_finding": "This is the same bug as NKA-2026-038 (informational). The writer does a Release store of the odd sequence, a plain write of the data, then a Release store of the even sequence, with no release fence after the first store (kernel:src/sys/sync/seqlock/write.rs:27-36), and the reader copies the data non-atomically (kernel:src/sys/sync/seqlock/read.rs:27-42). The candidate only adds that weaker hardware ordering on aarch64 could also expose it, which is another aspect of the same defect. No code outside src/sys/sync uses the type, so nobody can reach it at the commit.",
+  "routes_tried": [
+    "Re-read the writer and reader at the commit; the code matches the claim, with line numbers a few lines off in the candidate.",
+    "Searched every crate in the tree for SeqLock outside src/sys/sync; no user was found.",
+    "Compared with published findings by content and matched NKA-2026-038 on the same functions and the same ordering gap."
+  ],
+  "evidence": {
+    "checked_independently": true,
+    "steps": [
+      "An independent check read the cited code at the release commit; the check was code reading and nothing was run.",
+      "The cited lines were read again at the commit when this record was written."
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "closed": "2026-12-03"
+  }
+}

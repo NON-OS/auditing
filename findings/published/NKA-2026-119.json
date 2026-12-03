@@ -1,0 +1,44 @@
+{
+  "id": "NKA-2026-119",
+  "title": "A guest with the models grant can open and read any unpinned file on the data volume as a model, including names the kernel reserves for the Linux personality",
+  "component": "capsule_linux /models path (file/models) and the kernel data volume calls",
+  "severity": "low",
+  "confidence": "supported",
+  "adversary": "A1",
+  "preconditions": [
+    "A Linux guest whose box grants MODELS_RO, and which holds no internet socket unless a model is already held",
+    "The file name matches the allowed character set and does not start with a dot",
+    "Today the unpinned files known to exist are proof outputs named /proof- followed by 16 hex digits, so the guest must already know the name",
+    "No code at this commit writes a kept home or install name, so the reserved-name case has no data to read yet"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:userland/capsule_linux/src/linux/file/models/size.rs:31-45; kernel:userland/capsule_linux/src/linux/file/models/open.rs:29-64; kernel:userland/capsule_linux/src/linux/file/models/name.rs:31-36; kernel:src/syscall/microkernel/data/kept_name.rs:17-37; kernel:src/syscall/microkernel/data/stat.rs:24-41",
+  "cvss": "CVSS:4.0/AV:L/AC:L/AT:P/PR:L/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "description": "open() in file/models accepts /models/<name> for any name of 1 to 63 characters in [A-Za-z0-9._-] that does not start with a dot (name.rs:31-36), after the MODELS_RO check (open.rs:29-45). For a name with a pin, the import record must match the pin. For a name with no pin, size_of trusts the volume's answer to the stat call and returns it without a digest check (size.rs:36), and the descriptor is installed (open.rs:52-61). Reads then go to the kernel data calls, which need only FileSystem for an ordinary name and FileSystem plus ForeignExec for the kept names /h-, /li. and /lp- (kept_name.rs:17-37; stat.rs:33-35). The Linux capsule holds both capabilities, and models/ forwards the guest's chosen name without filtering the reserved prefixes. So the kernel's rule that kept homes and installs are the Linux personality's alone is passed on behalf of a guest that holds only MODELS_RO.",
+  "impact": "A guest with only the models grant can read data volume files that are not models. Today the known example is the proof files, whose names carry 64 bits of a SHA-256, and any capsule holding FileSystem can already read them. The larger risk is latent: if kept homes are written as designed, their names come from a hash of a public listing key, so a guest could compute another app's home name and read it through /models. That would then be a cross-app leak of higher severity. Low at this commit.",
+  "scenario": [
+    "A Linux guest with MODELS_RO opens /models/proof-<16 hex digits> read only.",
+    "volume_name maps it to /proof-<hex>; pin_of finds no pin and size_of returns the volume's size with no digest check.",
+    "The guest reads the file through the data read call and receives the bytes.",
+    "For a name starting with /h-, /li. or /lp-, the Linux capsule's ForeignExec capability satisfies the kernel's check, so the same route would reach a kept home once one exists."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "The lines above were re-read in a clean checkout at the audited commit by a second reviewer and agree with the chain. Nothing was run. A check on a running build would be to create a proof to get /proof-<hex> and, in a MODELS_RO guest, run cat on /models/proof-<hex>, expecting the proof bytes.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "In size_of or open.rs refuse any name that pin_of does not know, answering ENOENT. At minimum refuse the reserved prefixes /h-, /li., /lp- and /u in volume_name, so the ForeignExec held by the Linux capsule cannot be used for names reached through /models.",
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

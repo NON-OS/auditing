@@ -1,0 +1,35 @@
+{
+  "id": "NKA-CLOSED-2026-118",
+  "title": "aarch64 nanosecond clock and delay helpers stop advancing once the counter is large, but nothing calls them",
+  "component": "aarch64 generic timer clock",
+  "claim": "The candidate said current_time_ns multiplies the counter by 1e9 with saturation, so after a few minutes of counter time it freezes, and delay_ns would then loop forever.",
+  "location": "kernel:src/arch/aarch64/timer/clock.rs:20-34; kernel:src/arch/aarch64/timer/delay.rs:19-32",
+  "affected": {
+    "release": true,
+    "main": false,
+    "main_checked": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "why_not_a_finding": "The arithmetic is true at the commit: kernel:src/arch/aarch64/timer/clock.rs:25 computes count.saturating_mul(1_000_000_000) / freq, and kernel:src/arch/aarch64/timer/delay.rs:19-24 would spin forever on a frozen value. It has no security effect because no code path calls these functions. A search of the source found no caller of current_time_ns, current_time_us or delay_* on aarch64 outside the timer module; the delay_ms caller in kernel:src/drivers/pci/config/power.rs:55 uses the x86 timer in kernel:src/sys/timer/delay.rs, and the aarch64 wait helpers compare tick deltas. No attacker input is involved, only elapsed counter value. It is a latent code-quality bug worth fixing, or the unused functions could be deleted.",
+  "routes_tried": [
+    "Searched for direct callers on aarch64: none.",
+    "Checked the glob re-export in kernel:src/arch/mod.rs:109-110 and kernel:src/arch/aarch64/mod.rs:61: the name is exported but never used.",
+    "Checked the name collision with the x86 delay_ms used by the PCI power code: it is a different function.",
+    "Checked the other aarch64 time sources (counter reads and tick deltas): they do not use clock.rs.",
+    "Noted that the counter counts from power-on, not kernel start; this does not change reachability.",
+    "Checked status and published records for a duplicate: none."
+  ],
+  "evidence": {
+    "checked_independently": true,
+    "steps": [
+      "A separate reviewer read the cited code at the release commit and traced callers and entry paths by code reading.",
+      "Nothing was built or run for this check; no boot, no emulator, no test harness."
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "closed": "2026-12-03"
+  }
+}

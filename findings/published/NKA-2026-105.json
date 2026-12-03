@@ -1,0 +1,43 @@
+{
+  "id": "NKA-2026-105",
+  "title": "capsule_browser slices a CSS mask-image value at a byte that is not a character boundary when a non-ASCII character precedes \"gradient(\", so a page can abort the browser capsule",
+  "component": "userland capsule_browser CSS layout (fade_layers gradient_layers)",
+  "severity": "low",
+  "confidence": "supported",
+  "adversary": "A1",
+  "preconditions": [
+    "The person loads a page whose CSS (a style attribute or a stylesheet) sets mask, mask-image, -webkit-mask or -webkit-mask-image to a value with a non-ASCII character directly before the word gradient( , for example U+00E9 then linear-gradient(red,blue)"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:userland/capsule_browser/src/browser/html/input/decode.rs:33-50; kernel:userland/capsule_browser/src/browser/css/parse/decls.rs:47-59; kernel:userland/capsule_browser/src/browser/css/walk/styling/run.rs:30-46; kernel:userland/capsule_browser/src/browser/css/walk/styling/apply.rs:32-41,47-55; kernel:userland/capsule_browser/src/browser/layout/fade_table.rs:32-33; kernel:userland/capsule_browser/src/browser/layout/fade_layers.rs:25,30; kernel:userland/libc/src/panic.rs:41-47; kernel:userland/capsule_browser/Cargo.toml:41-42",
+  "cvss": "CVSS:4.0/AV:N/AC:H/AT:N/PR:N/UI:A/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N",
+  "description": "The page's bytes are decoded as UTF-8 and kept; invalid bytes become U+FFFD, which is itself non-ASCII (kernel:userland/capsule_browser/src/browser/html/input/decode.rs:33-50). Declarations are split and trimmed only, so values keep any non-ASCII character (kernel:userland/capsule_browser/src/browser/css/parse/decls.rs:47-59). Styling applies every non-custom declaration (kernel:userland/capsule_browser/src/browser/css/walk/styling/run.rs:30-46), and for mask, mask-image and the -webkit forms apply_value calls fade_table::fade_id(v) unconditionally (kernel:userland/capsule_browser/src/browser/css/walk/styling/apply.rs:47-55), which calls gradient_layers first (kernel:userland/capsule_browser/src/browser/layout/fade_table.rs:32-33). gradient_layers finds the start of the function name with layer[..open].rfind(|c| !(alphanumeric or '-')) (kernel:userland/capsule_browser/src/browser/layout/fade_layers.rs:25). str::rfind returns the byte index where the matched character starts, so for a multi-byte character the index plus 1, used as the slice start at kernel:userland/capsule_browser/src/browser/layout/fade_layers.rs:30, lies inside the character and the slice panics. The panic handler exits the capsule with status 134 (kernel:userland/libc/src/panic.rs:41-47) and the crate builds with panic = abort (kernel:userland/capsule_browser/Cargo.toml:41-42). The independent pass also ran the three extracted functions verbatim in a host test program: \"a linear-gradient(red,blue)\" returned the layer, and \"élinear-gradient(red,blue)\" panicked with \"start byte index 1 is not a char boundary; it is inside 'é'\". That run was not of the capsule build.",
+  "impact": "A page can end the browser capsule. The effect is availability of the one browser capsule; the failure is a slice-bounds panic, not memory corruption. A person can reload the page, but the page triggers it again on each load.",
+  "scenario": [
+    "A page contains a div with style 'mask-image:éLinear-gradient(red,blue)'.",
+    "The browser cascades the style and apply_value passes the value to fade_id, which calls gradient_layers.",
+    "rfind returns the start byte of the two-byte character, the slice starts inside it, and the capsule aborts."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "A sweep pass read gradient_layers and its caller and found the slice index.",
+      "An independent refutation pass checked each step from the page bytes to the slice and looked for an upstream filter of non-ASCII in values or a keyword rule that skips the declaration, and found none (plan.rs skips only CSS-wide keywords).",
+      "The same pass copied gradient_layers, top_level and close_paren verbatim into a host test program and ran it with rustc on the host: the ASCII input returned the layer and the input with U+00E9 before linear-gradient( panicked as quoted above. This was not run inside the capsule build, so the finding stays supported.",
+      "Not checked: the same pattern in other slicing code that uses rfind or find results plus one.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "At layout/fade_layers.rs:30 start the slice after the whole matched character (i plus the length in bytes of the character at i), or search over bytes with is_ascii checks. Add a unit test and a fuzz case with non-ASCII text before gradient( in mask values.",
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

@@ -1,0 +1,40 @@
+{
+  "id": "NKA-2026-161",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-11-23",
+    "published": "2026-12-03"
+  },
+  "severity": "informational",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "title": "The nonos-attest-path tests do not pin the v4 kind table, the root word reader, the proof size bound or the field canonical boundary",
+  "component": "nonos-attest-path tests",
+  "confidence": "confirmed",
+  "adversary": "A4",
+  "preconditions": [
+    "None for an attacker; this is a test gap"
+  ],
+  "location": "kernel:nonos-attest-path/src/field.rs:27-40; kernel:nonos-attest-path/src/v4/layout.rs:30-33; kernel:nonos-attest-path/src/v4/parse.rs:57-64; kernel:nonos-attest-path/src/v4/words.rs:20-24; kernel:nonos-attest-path/src/v4/encode.rs:28-30; kernel:nonos-attest-path/src/kani_proofs.rs:28-41",
+  "description": "A mutation run over field.rs, v4/layout.rs, v4/parse.rs, v4/words.rs and v4/encode.rs left 10 mutants alive: x - P in from_u64 (field.rs:29, two), x < P changed to <= in canonical (field.rs:35, so the value P would count as canonical), MAX_PROOF_V4 changed from 256 * 1024 to 256 + 1024 (layout.rs:32), the Kernel and Bootloader arms of kind_of deleted (parse.rs:59,61), root_words replaced by None or a constant (words.rs:22) and the bound > changed to >= in encode (encode.rs:29). The crate's Kani harness checks only that parse_v4 accepts a layout it can read (kani_proofs.rs:28-41); deleting a kind_of arm makes parse_v4 refuse more, which the harness allows. Tests added for the audit (canonical boundary, from_u64, root_words, the 262144 bound, and an encode and parse round trip for the three kinds) pass on the real code.",
+  "impact": "A regression in these places would not fail the crate's tests. root_words and kind_of sit on the gate path (kernel:src/security/kernel_attest.rs:27, kernel:src/security/boot/slots/slot.rs:22, kernel:nonos-proof-verify/src/check.rs:135), where tests in downstream crates kill the root_words mutants. No reachable wrong accept was shown; the real code is correct on the boundary tests.",
+  "scenario": [
+    "A later change alters one of these boundaries.",
+    "The crate's own tests still pass."
+  ],
+  "evidence": {
+    "reproduced": true,
+    "steps": [
+      "An independent session ran in a copy of the crate: cargo mutants --no-shuffle -j 2 -f src/field.rs -f src/v4/layout.rs -f src/v4/parse.rs -f src/v4/words.rs -f src/v4/encode.rs (cargo-mutants 27.1.0). It printed: 78 mutants tested in 17m: 10 missed, 59 caught, 9 unviable, the 10 listed above.",
+      "With the added tests, cargo test --features alloc ws19_gap printed 3 passed; 0 failed. The crate's own suite is 43 tests.",
+      "Not done: the rerun of the mutants with the added tests."
+    ]
+  },
+  "remediation": "Add the boundary tests (canonical P and P-1, from_u64, root_words of a canonical and of a non-canonical root, MAX_PROOF_V4, the kind table and an encode and parse round trip for each kind) to nonos-attest-path.",
+  "status": "open"
+}

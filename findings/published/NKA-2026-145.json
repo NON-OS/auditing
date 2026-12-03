@@ -1,0 +1,42 @@
+{
+  "id": "NKA-2026-145",
+  "title": "The supply-chain gate scans the root lockfile only: advisories and the openssl ban apply to one of the many lockfiles the sealed tools use, and deny.toml names a workflow that does not exist",
+  "component": "supply-chain CI (nonos-verify supply-chain, deny.toml)",
+  "severity": "informational",
+  "confidence": "supported",
+  "adversary": "A4",
+  "preconditions": [
+    "A reviewer reads a passing supply-chain job as covering every shipped tool"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:nonos-verify/src/supply_chain.rs:14-27; kernel:deny.toml:1-2; kernel:deny.toml:57-60; kernel:tools/nix/default.nix:33-40; kernel:.github/workflows/ci-supply-chain.yml",
+  "cvss": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "description": "The only job that runs the advisory scan and the policy check is the nonos-verify supply-chain step. It runs cargo audit and cargo deny check with the repository root as working directory (supply_chain.rs:15-27), so they read the root Cargo.lock and deny.toml. The build lists many more lockfiles for the bootloader, the signing tools, the capsules and vendored tools (tools/nix/default.nix:33-40); no step scans them. The ban list in deny.toml names openssl and openssl-sys (deny.toml:57-60), but the sign-kernel tool, which has its own lockfile, carries four openssl packages and is outside the scan. deny.toml says it is consumed by a workflow file named security-audit.yml (deny.toml:1-2); the workflows directory has 28 files and none has that name. The bill of materials step lists the lockfiles but only checks its format and count.",
+  "impact": "No exploit. A green supply-chain job does not mean that every lockfile used to build the sealed output was scanned. A related finding shows an advisory scan of the bootloader lockfile failing while the root scan passes.",
+  "scenario": [
+    "A dependency in a non-root lockfile gains an advisory or an openssl dependency.",
+    "The supply-chain job still passes because it never reads that lockfile.",
+    "The affected tool ships without an automated warning."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "Searched .github, tools/nix, flake.nix and the Makefile for advisory tools; the only uses are the tool installs and one comment saying the advisory feed stays out of flake checks (independent check, read only).",
+      "Compared the sign-kernel lockfile with the root lockfile: four openssl packages against none.",
+      "CI was not run and cargo deny was not run against the other lockfiles in this check.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Run cargo audit and cargo deny against every lockfile the build reads, in the same job, or document which are out of scope and why. Fix the stale workflow name in deny.toml.",
+  "dates": {
+    "reported": "2026-11-22",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

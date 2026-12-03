@@ -1,0 +1,43 @@
+{
+  "id": "NKA-2026-083",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "severity": "low",
+  "confidence": "supported",
+  "title": "A failed or all-zero RTC read gives day 0 and the subtraction (day - 1) on a u8 overflows, which aborts the kernel in early boot",
+  "component": "x86_64 RTC and wall clock",
+  "adversary": "A3",
+  "cvss": "CVSS:4.0/AV:P/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N",
+  "preconditions": [
+    "The CMOS ports 0x70 and 0x71 return values that keep the update in progress bit set for 10000 polls (for example an open bus that reads 0xFF), or a successful read whose day register is 0",
+    "The party is whoever controls those ports: the hypervisor, the board firmware, or someone with physical access to the CMOS. A board or virtual machine without a working RTC meets it with no attacker",
+    "Not reachable from a capsule: the broker refuses capsule port windows over 0x70-0x71"
+  ],
+  "location": "kernel:src/arch/x86_64/time/rtc/read.rs:25-36; kernel:src/arch/x86_64/time/rtc/read.rs:101-111; kernel:src/arch/x86_64/time/rtc/unix.rs:21-29; kernel:src/arch/wall_clock.rs:29-31; kernel:Cargo.toml:1633; kernel:Cargo.toml:1641; kernel:Cargo.toml:1647; kernel:Cargo.toml:1649; kernel:src/hardware/broker/pio/window.rs:30; kernel:src/hardware/broker/acpi/rule/legacy.rs:35",
+  "description": "wait_for_update returns an error after 10000 polls with the update in progress bit set (read.rs:25-36). read_rtc turns the error into RtcTime::default(), all fields zero (read.rs:101-103). read_unix_timestamp converts it with no validation (read.rs:107-111). datetime_to_unix then evaluates (day - 1) on a u8 with day 0 (unix.rs:29). Both the release and the dev profile set overflow-checks = true and panic = abort (Cargo.toml:1633,1641,1647,1649), so the overflow halts the kernel. On x86_64 wall_clock::unix_timestamp always returns Some, so the no clock path described in its comment is never taken (wall_clock.rs:29-31). A valid read with the day register 0 reaches the same line, since read.rs does not range check. At boot, init_core_systems calls tsc::init_default, which reads the wall clock at tsc/init.rs:50.",
+  "impact": "Denial of service: the kernel aborts at boot or at the first wall clock read on a machine whose CMOS reads as stuck or zero. No confidentiality or integrity effect. A capsule can trigger a later read through MkTimeRtc but cannot choose the contents.",
+  "scenario": [
+    "Early boot calls the TSC calibration, which asks wall_clock::unix_timestamp for the time.",
+    "The CMOS reads all ones; every status A read shows the update bit; wait_for_update times out and read_rtc returns the all zero value.",
+    "datetime_to_unix computes 0u8 - 1, which traps, and the kernel aborts."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "A first read of the code found the chain: the polling timeout, the default value and the subtraction, and noted that it had not traced the boot callers.",
+      "An independent check re-read the chain at the commit, found that RtcTime::validate exists but nothing on this path calls it, that rtc::init does not gate reads, that the year and month loops cannot panic and that no other arithmetic on the path overflows. It checked that no capsule can write the CMOS ports. It did not boot a build and did not stub the CMOS.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "In wall_clock::unix_timestamp use read_rtc_checked and RtcTime::validate and return None on any error, and in datetime_to_unix use day.saturating_sub(1) or reject day 0, so that no RTC content reaches an overflow. Test on a dev build under QEMU: stop at the start of init_core_systems, set CMOS register 0x07 to 0 or make register 0x0A read 0xFF, and expect an abort at rtc/unix.rs:29 before the first later boot line.",
+  "status": "open"
+}

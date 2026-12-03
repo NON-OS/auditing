@@ -1,0 +1,34 @@
+{
+  "id": "NKA-CLOSED-2026-196",
+  "title": "The ACPI capsule writes volatile values at firmware addresses without an alignment check, but the release build has no precondition check and only firmware chooses the address",
+  "component": "userland ACPI capsule, APEI reader",
+  "claim": "Phys::write does write_volatile at an address from firmware without the alignment its comment assumes, which is undefined behaviour and could panic in a build with precondition checks.",
+  "location": "kernel:userland/capsule_acpi/src/apei/phys.rs:60-71; kernel:userland/capsule_acpi/src/apei/read.rs:56-64",
+  "affected": {
+    "release": true,
+    "main": false,
+    "main_checked": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "why_not_a_finding": "Informational. The observation is true at the commit: Phys::write casts to a u32 or u64 pointer and calls write_volatile, and the comment about alignment is not enforced (kernel:userland/capsule_acpi/src/apei/phys.rs:60-71; call sites at kernel:userland/capsule_acpi/src/apei/read.rs:61,64). But the capsule is built in release mode without debug assertions (kernel:userland/capsule_acpi/Cargo.toml:40-45), so the precondition check is compiled out and the store happens as one x86-64 write. The address is chosen only by the firmware table author, and the kernel grant rule bounds the target to reserved, NVS or reclaim memory. Nothing is gained. Returning false when the address is not aligned, and fixing the comment, would be a robustness fix.",
+  "routes_tried": [
+    "Confirmed no alignment check in Phys::write or its callers.",
+    "Checked the build profile for the capsule and found no debug assertions, so ub_checks is off in the shipped image; only a dev profile build could panic.",
+    "Checked the mapping covers the write span and that the kernel broker rule bounds the target.",
+    "Checked who sets the address and found only firmware, as in the related closed case.",
+    "Checked the published and private lists for a duplicate and found none."
+  ],
+  "evidence": {
+    "checked_independently": true,
+    "steps": [
+      "Re-read every cited line in a detached checkout of the release commit and compared it with the refuter's reasoning. This was code reading at the commit and nothing was run.",
+      "The refuter's own check was also static reading; no kernel boot, test or fuzzing was done for this closed case."
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "closed": "2026-12-03"
+  }
+}

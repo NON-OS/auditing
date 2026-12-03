@@ -1,0 +1,45 @@
+{
+  "id": "NKA-2026-117",
+  "title": "The lock screen's wrong-entry count is kept only in a sealed blob with no counter or version, so an older blob restores an older count and passphrase record",
+  "component": "keyring lock verifier (capsule_keyring lock) and its blob store in the desktop shell and vfs",
+  "severity": "low",
+  "confidence": "supported",
+  "adversary": "A1",
+  "preconditions": [
+    "A capsule that holds FileSystem (any such capsule can reach the stored blob through the vfs), or an offline writer of the on-disk store",
+    "A copy of an older blob of the same machine taken earlier",
+    "A reboot, so the keyring holds no record and loads the file",
+    "Someone still has to guess the passphrase at the lock screen; each guess costs one Argon2id derivation",
+    "Not traced: that the vfs store reloads the named entry as the record file at boot, and whether the on-disk store is protected against offline writes"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:userland/capsule_keyring/src/lock/handlers.rs:102-110; kernel:userland/capsule_keyring/src/lock/handlers.rs:127-139; kernel:userland/capsule_keyring/src/lock/keeper.rs:83-93; kernel:userland/capsule_keyring/src/lock/keeper.rs:130-139; kernel:userland/capsule_keyring/src/lock/blob.rs:66-102; kernel:userland/capsule_desktop_shell/src/server/lock/keep.rs:29-48; kernel:userland/capsule_desktop_shell/src/server/lock/start.rs:27-33,59-71; kernel:userland/capsule_vfs/src/server/fs_gate/guard.rs:28-40; kernel:userland/capsule_vfs/src/server/handlers/unlink.rs:42-52; kernel:userland/nonos_lock/src/backoff.rs:20-36",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:L/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N",
+  "description": "The count of wrong passphrase entries lives in Record.failures. After each wrong entry the keyring returns a re-made blob and the shell keeps it at /nonos/lock/record (handlers.rs:127-139; keeper.rs:89-93; keep.rs:29-48). The blob is sealed under the machine key with a random nonce and carries no counter and no version (blob.rs:66-102). At boot the shell reads the file and hands it to the keyring, which accepts it whenever it holds no record yet (start.rs:27-33,63-71; handlers.rs:102-110) and restores Gate::new(record.failures, now) (keeper.rs:130-139). Any older blob of the same machine and boot state therefore opens and restores its older count, including 0, and its older passphrase record. The vfs protects only /linux-home and /linux-private (guard.rs:28-40), and unlink checks only that the path is not read only and not held open by another process (unlink.rs:42-52). A capsule holding FileSystem can therefore replace the stored file with an older copy that it created. No freshness check was found on the path.",
+  "impact": "The back-off for wrong entries can be set back to an older count, and an older passphrase can be put back in force at the next boot. The wait is capped at 15 minutes with 3 free tries (backoff.rs:22-35), so a reset returns a handful of cheap guesses per reboot and each guess still costs an Argon2id derivation (keeper.rs:83). Replaying an older record helps only an attacker who knows that older passphrase. Low.",
+  "scenario": [
+    "A capsule holding FileSystem reads /nonos/lock/record through the vfs and keeps a copy while the failure count is low.",
+    "After more wrong entries the count is higher. The same capsule unlinks the file, creates a file of the same name with the older copy and persists it.",
+    "On the next boot the shell reads the file and the keyring, holding no record, accepts it.",
+    "The back-off restarts from the older count, and the older passphrase record is in force."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "The lines above were re-read in a clean checkout at the audited commit by a second reviewer and agree with the chain. Nothing was run.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Keep a monotonic failure counter outside the blob, for example a TPM NV counter or a sealed counter the keyring checks on load, or bind each blob to a version that the keyring stores. Make /nonos/lock writable only by the desktop shell in the vfs, with an owner check on unlink, rename and overwrite.",
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

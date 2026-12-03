@@ -1,0 +1,44 @@
+{
+  "id": "NKA-2026-109",
+  "title": "driver.ehci0 shares one table of 8 interrupt endpoints and 16 slots across all clients with no duplicate check or per-client cap, so one client can leave the others with E_BUSY",
+  "component": "userland capsule_driver_ehci and the shared host front (interrupt endpoints, slots)",
+  "severity": "low",
+  "confidence": "supported",
+  "adversary": "A1",
+  "preconditions": [
+    "Code execution in one of the 14 platform class drivers the kernel allows to message driver.ehci0 (kernel:src/services/registry/held_lists.rs:32-47); ordinary capsules are refused by the kernel gate",
+    "For the interrupt table, one slot of its own with an addressed device"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:src/services/registry/held_lists.rs:32-47; kernel:src/services/registry/held_table.rs:54; kernel:userland/capsule_driver_uhci/src/server/many/serve.rs:44-51; kernel:userland/capsule_driver_uhci/src/server/many/owners.rs:31-42,48-58; kernel:userland/capsule_driver_ehci/src/server/handlers/interrupt.rs:35-49; kernel:userland/capsule_driver_ehci/src/sched/layout.rs:33,35,38; kernel:userland/capsule_driver_ehci/src/devices/table.rs:51; kernel:userland/capsule_driver_ehci/src/server/handlers/slots.rs:39-44; kernel:userland/capsule_driver_uhci/src/server/many/slots.rs:27-34; kernel:userland/capsule_driver_ehci/src/server/handlers/bulk2.rs:37-44",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:N/PR:H/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N",
+  "description": "The controller keeps one table of INTR_MAX = 8 interrupt endpoints for the whole host (kernel:userland/capsule_driver_ehci/src/sched/layout.rs:35; kernel:userland/capsule_driver_ehci/src/devices/table.rs:51). The alloc handler takes a valid slot with an IN endpoint address and gives it the first free entry, returning E_BUSY when none is left (kernel:userland/capsule_driver_ehci/src/server/handlers/interrupt.rs:35-49). It does not check whether the same slot and endpoint are already armed, and there is no per-slot or per-client limit, so eight calls on the same endpoint fill the table. Entries are freed only when that slot is disabled (kernel:userland/capsule_driver_ehci/src/server/handlers/slots.rs:39-44), so the holder keeps them. The same shape applies to slots: OP_ENABLE_SLOT hands out any free slot, 16 in all, with no per-client cap and no device needed (kernel:userland/capsule_driver_uhci/src/server/many/slots.rs:27-34; kernel:userland/capsule_driver_ehci/src/sched/layout.rs:33). The second bulk pair is limited to one per slot but 2 host-wide (kernel:userland/capsule_driver_ehci/src/server/handlers/bulk2.rs:37-44; kernel:userland/capsule_driver_ehci/src/sched/layout.rs:38). The front's owner field records identity but no count (kernel:userland/capsule_driver_uhci/src/server/many/owners.rs:31-42). A side note: interrupt.rs:39 sets dev.claimed before the E_BUSY return; claimed only changes the owner byte reported, and no security effect was found.",
+  "impact": "A compromised class driver can leave other clients of the same controller unable to arm interrupt endpoints (HID and hub status change), to get a second bulk pair, or to get a slot at all, until the holder gives them back or exits. Entries and slots of a dead holder are freed by the sweep (kernel:userland/capsule_driver_uhci/src/server/many/owners.rs:48-58), but a live holder is never forced. The effect is availability within the USB layer; no memory corruption and no leak were found. A legitimate driver that repeats the alloc for the same endpoint after an error would also leak an entry each time; whether the shipped drivers do that was not checked.",
+  "scenario": [
+    "Client A enables a slot and addresses a device on the controller.",
+    "A sends the interrupt-endpoint alloc request eight times for the same endpoint (or sends OP_ENABLE_SLOT sixteen times).",
+    "Another client's alloc (or enable) request now returns E_BUSY until A disables its slot or exits."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "A sweep pass read the interrupt handler, the table size and the slot handlers and noted the host-wide table with no duplicate check or cap.",
+      "An independent refutation pass confirmed the kernel gate limits callers to the 14 platform class drivers, found no duplicate check in alloc (read() finds the first matching entry, so duplicates are dead weight), found no per-client quota in the front, and found that recovery on holder death bounds the effect but does not stop it. It extended the claim to the 16 slots and the 2 second bulk pairs.",
+      "Neither pass built or ran anything; no reproduction was attempted.",
+      "Not checked: a run in QEMU (one client sends the alloc 8 times on one endpoint, a second client such as the HID driver with a usb-kbd then expects E_BUSY; a second test sends OP_ENABLE_SLOT 16 times).",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "In alloc, return the existing entry when the slot and endpoint are already armed, and cap entries and slots per client (for example INTR_MAX/2 entries per client and a slot quota per pid in the front's enable). Add a test in which one client cannot take the last entry or slot from another.",
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

@@ -1,0 +1,44 @@
+{
+  "id": "NKA-2026-121",
+  "title": "The Linux install HTTP reader rescans the whole reply for the header end after every read, so a mirror that never ends the header forces quadratic CPU work up to 160 MiB",
+  "component": "userland capsule_linux install (http_reply, route_read, window_poll)",
+  "severity": "low",
+  "confidence": "supported",
+  "adversary": "A2",
+  "preconditions": [
+    "A network position on the cleartext HTTP path to the mirror, or control of the mirror",
+    "The person starts an install",
+    "Cost not measured"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:userland/capsule_linux/src/linux/install/http_reply.rs:22-40; kernel:userland/capsule_linux/src/linux/install/route_read/read.rs:30-54; kernel:userland/capsule_linux/src/linux/install/get/window_poll.rs:46-62; kernel:userland/capsule_linux/src/linux/install/http/get.rs:36; kernel:userland/capsule_linux/src/linux/install/get/window_room.rs:37-44; kernel:userland/capsule_linux/src/linux/install/mirror.rs:26-29",
+  "cvss": "CVSS:4.0/AV:N/AC:H/AT:N/PR:N/UI:P/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N",
+  "description": "complete() calls framing(), which runs reply.windows(4).position(...) from byte 0 of the buffer (http_reply.rs:22-40). read_reply calls the done callback after every read of up to 32 KiB (read/read.rs:30-54), and the package window path calls complete() after each poll (window_poll.rs:46-62). A reply with no blank line never completes, so each read costs a full scan of what is held. The loop ends on a read error, an end of stream, or when the buffer exceeds the cap, which is 160 MiB for index and resume requests (http/get.rs:36) and the signed index size plus 16 KiB for packages (window_room.rs:37-44). The idle waits only end a stall, not a steady stream. There is no header size limit and no overall deadline.",
+  "impact": "CPU denial of service of the install role for one install, by a party that can already stall the install by sending one byte per idle period. Roughly N^2/(2n) byte comparisons for N = 160 MiB and n = 32 KiB, about 4e11 (computed, not measured). No memory corruption, leak or privilege.",
+  "scenario": [
+    "The person starts an install and the installer sends a GET to the mirror.",
+    "The network party answers with an endless stream that never contains CRLF CRLF.",
+    "After each read the installer rescans the whole buffer until the cap is passed or the stream stops."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "The sweep read http_reply.rs, the window poll loop and the chunk and cap constants.",
+      "An independent review traced the index path through route_read/read.rs and found the same per-read call to the done callback, so the claim extends to the index path. It looked for a header size cap, a different loop and an overall deadline and found none. It also noted that a trickling server can already stall the install, so the added effect is CPU time.",
+      "No boot was done and CPU cost was not measured.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Scan only the new bytes, starting at the previous length minus 3, and refuse a reply with no header end within a fixed header limit such as 16 KiB. Add an overall deadline per request.",
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

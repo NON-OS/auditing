@@ -1,0 +1,41 @@
+{
+  "id": "NKA-2026-157",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-11-25",
+    "published": "2026-12-03"
+  },
+  "severity": "informational",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "title": "The nonos-sign tests never exercise the trust-anchor key validity window, so every mutant of key_in_window survives",
+  "component": "nonos-sign verify (trust-anchor key validity window), tests",
+  "confidence": "confirmed",
+  "adversary": "A4",
+  "preconditions": [
+    "None for an attacker; this is a test gap in a host tool, the kernel uses separate code"
+  ],
+  "location": "kernel:nonos-sign/src/verify/cert.rs:36-40; kernel:nonos-sign/src/verify/cert.rs:52-58; kernel:nonos-sign/src/verify/cert.rs:70-76; kernel:src/security/nonos_id_cert/verify/dispatch.rs:35-40",
+  "description": "key_in_window decides whether a trust-anchor key is inside its validity window (cert.rs:52-58) and verify skips a key outside it (cert.rs:70-76). A mutation run with cargo-mutants over src/verify and src/wire with the crate's own tests left 67 of 192 mutants missed, including key_in_window replaced by true, the && changed to ||, the == changed to != and the < changed to <= (cert.rs:54-55), and the certificate lower bound < changed to <= (cert.rs:39). Of the existing tests, the one that calls verify_cert with a time uses valid committed artifacts only, so a replacement that accepts expired keys cannot fail it. A test written for the audit (expired keys, not yet valid keys, the boundary values, and valid_until 0) passes on the real code and kills all 22 mutants of cert.rs.",
+  "impact": "A regression that made the tool accept expired or not yet valid trust-anchor keys would not be caught by the tests. The real code is correct on the added test. nonos-sign is a host tool; the kernel admits capsules with its own verifier (dispatch.rs:35-40), which these mutants do not touch, so no effect on the kernel was shown.",
+  "scenario": [
+    "A later change breaks the window test in key_in_window.",
+    "The tool's tests still pass.",
+    "A host that uses the tool accepts a certificate signed by an expired trust-anchor key."
+  ],
+  "evidence": {
+    "reproduced": true,
+    "steps": [
+      "An independent session ran in a copy of nonos-sign: cargo +stable mutants --in-place --timeout 120 -f 'src/verify/**' -f 'src/wire/**' -- --lib --test host_trust --test release (cargo-mutants 27.1.0). It printed: 192 mutants tested in 3m: 67 missed, 119 caught, 6 unviable. The missed ones in src/verify were exactly cert.rs:39, 54, 55 (three mutants), cursor.rs:63 and manifest.rs:38.",
+      "With the added window test in the copy, cargo +stable mutants --in-place --timeout 120 -f src/verify/cert.rs printed: 22 mutants tested in 23s: 22 caught. The test itself passes on unmutated code.",
+      "Not done: the 60 missed mutants in src/wire were not read; nothing was booted."
+    ]
+  },
+  "remediation": "Add the window test (expired key, not yet valid key, now equal to valid_until, valid_until 0, and the certificate boundaries) to the nonos-sign tests.",
+  "status": "open"
+}

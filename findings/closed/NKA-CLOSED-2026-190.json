@@ -1,0 +1,35 @@
+{
+  "id": "NKA-CLOSED-2026-190",
+  "title": "The TPM driver maps buffer addresses from the part and firmware without a RAM check, but only the TPM or firmware can supply them",
+  "component": "kernel TPM CRB driver",
+  "claim": "The command buffer address read from the TPM's registers, and the control area address from the ACPI table, are mapped and written without checking that they are not RAM.",
+  "location": "kernel:src/security/tpm/crb/buffer.rs:34-47; kernel:src/security/tpm/crb/area.rs:44-63,97-101; kernel:src/security/tpm/mmio/map.rs:70-77",
+  "affected": {
+    "release": true,
+    "main": false,
+    "main_checked": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "why_not_a_finding": "Informational. The observation is true at the commit: read_buffer refuses only a zero size, a size over 0x10000 and a zero address (kernel:src/security/tpm/crb/buffer.rs:34-47), map_region checks only for overflow (kernel:src/security/tpm/mmio/map.rs:70-77), and the memory mapper below it has no RAM test; the broker gate named in a comment has no code on the path. But the address is supplied only by the TPM part's own registers or by the firmware's ACPI table. No capsule or syscall can set it. The threat model assumes the TPM behaves as its specification says, and firmware already controls all memory before the kernel starts. So nothing is gained by a party in scope. Refusing addresses that fall in RAM would be a worthwhile robustness fix.",
+  "routes_tried": [
+    "Traced the address from the register read through map_region to the device mapping call and found no RAM or reserved range test.",
+    "Checked the control area path from the ACPI table, which has the same property and the same source.",
+    "Checked that the command write is bounded by the buffer size.",
+    "Checked that no syscall writes these values.",
+    "Compared with the threat model assumptions and found a spec-following part is assumed.",
+    "Checked the published and private lists for a duplicate and found none."
+  ],
+  "evidence": {
+    "checked_independently": true,
+    "steps": [
+      "Re-read every cited line in a detached checkout of the release commit and compared it with the refuter's reasoning. This was code reading at the commit and nothing was run.",
+      "The refuter's own check was also static reading; no kernel boot, test or fuzzing was done for this closed case."
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "closed": "2026-12-03"
+  }
+}

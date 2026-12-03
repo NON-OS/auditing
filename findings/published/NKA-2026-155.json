@@ -1,0 +1,42 @@
+{
+  "id": "NKA-2026-155",
+  "title": "net.nym accepts directory nodes with loopback, private or link-local addresses and truncates ports with a cast, and dials a gateway address before any key is used",
+  "component": "net.nym directory sync (capsule_net_nym)",
+  "severity": "informational",
+  "confidence": "supported",
+  "adversary": "A2",
+  "preconditions": [
+    "The attacker controls the directory response, which is fetched over TLS from the configured directory host, or a node operator can put a private address in the live list (not checked)",
+    "The capsule holds Network"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:userland/capsule_net_nym/src/directory_sync/api/node.rs:36-46; kernel:userland/capsule_net_nym/src/directory_sync/api/field.rs:83-114; kernel:userland/capsule_net_nym/src/topology/admissible.rs:34-47; kernel:userland/capsule_net_nym/src/state/directory_gateway.rs:30-44; kernel:userland/capsule_net_nym/src/gateway_client/ops.rs:22-23; kernel:userland/capsule_net_core/src/server/handlers/tcp/connect/endpoint.rs:22-31; kernel:userland/capsule_net_nym/src/directory_sync/https.rs:21-31",
+  "cvss": "CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "description": "parse_node takes the first address of ip_addresses and reads it with ipv4_field, which accepts any dotted quad with octets up to 255 (field.rs:83-114), and casts mix_port and ws_port to u16 with as, so a larger value wraps (node.rs:40,46). No range check exists in the capsule. A fetched directory is admitted unconditionally (admissible.rs:41-47), on the stated ground that a hostile list costs a dead route because every hop is sealed to its own packet key (admissible.rs:34-40). That ground does not cover the dial: a directory gateway becomes a Gateway with the node's address and ws_port (directory_gateway.rs:30-44) and gateway_client connect dials it with tcp_client::connect before any key is used (ops.rs:22-23). The TCP service refuses only 0.0.0.0 and port 0 (endpoint.rs:22-31). The directory is fetched over TLS and the chain is checked against the configured host before the request is written (https.rs:25-28), so the attacker needs control of the response.",
+  "impact": "The capsule can be made to open TCP connections to a loopback, LAN or link-local address and send its WebSocket upgrade there, with fixed request content and no reply channel to the attacker. Whoever controls the directory already chooses every mix and gateway, which is a larger anonymity loss than this.",
+  "scenario": [
+    "The directory response carries a gateway record with a private or link-local address.",
+    "The capsule parses it and admits it as a fetched node.",
+    "The capsule dials that address."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "A host program that includes the unmodified parser files and feeds three EntryGateway records printed: ip 127.0.0.1 with port 67538 gave Some(([127,0,0,1], 2002, 2002)); ip 10.0.2.2 with 1789 and 9000 gave Some(([10,0,2,2], 1789, 9000)); ip 169.254.169.254 with port 65616 gave Some(([169,254,169,254], 80, 80)). The dial and its effect were not run.",
+      "No later filter was found in net.nym or in the TCP service; whether the directory service passes on operator-reported addresses unchanged was not checked.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Reject loopback, private, link-local, shared-address and multicast ranges for fetched directory nodes, and reject ports above 65535 instead of casting.",
+  "dates": {
+    "reported": "2026-11-20",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

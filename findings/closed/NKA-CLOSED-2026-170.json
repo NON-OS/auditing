@@ -1,0 +1,34 @@
+{
+  "id": "NKA-CLOSED-2026-170",
+  "title": "Two vmap allocation helpers leak pages and the range on a mid loop failure, but neither has a live caller",
+  "component": "memory buddy_alloc allocator api (alloc.rs, release.rs)",
+  "claim": "allocate_pages and allocate_aligned return an error on a mid loop frame or mapping failure without unmapping the pages already mapped, freeing their frames or returning the virtual range.",
+  "location": "kernel:src/memory/buddy_alloc/allocator/api/alloc.rs:30-36; kernel:src/memory/buddy_alloc/allocator/api/alloc.rs:49-55; kernel:src/memory/buddy_alloc/allocator/api/release.rs:64-68",
+  "affected": {
+    "release": true,
+    "main": false,
+    "main_checked": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "why_not_a_finding": "True and without a security effect at this commit. In allocate_pages the range is taken at alloc.rs:30 and the loop returns on a frame or mapping failure with no rollback (kernel:src/memory/buddy_alloc/allocator/api/alloc.rs:30-36), and allocate_aligned has the same shape. The guarded variant rolls back (kernel:src/memory/buddy_alloc/allocator/api/guarded.rs:50-62). But no live caller exists. allocate_aligned has no caller. allocate_pages is reached only through the page allocator and the protected region manager (kernel:src/memory/page_allocator/manager/mapping.rs:23; kernel:src/memory/secure_memory/manager/helpers.rs:30), and a search for every function above them found no use outside their own modules. The live user of the vmap window, the kernel stack, uses the guarded calls (kernel:src/kernel_core/process_spawn/kernel_stack.rs:28). The early return in release.rs is reached only after a prior kernel mapping inconsistency.",
+  "routes_tried": [
+    "Read the loops and confirmed the missing rollback.",
+    "Searched for callers of allocate_aligned: only the definition and an unrelated method.",
+    "Followed each caller of allocate_pages up its chain (page allocator, protected region manager) and searched for use outside the modules: none.",
+    "Checked the live user of the vmap window: kernel stacks, which use the guarded calls with rollback.",
+    "Duplicate check: none found."
+  ],
+  "evidence": {
+    "checked_independently": true,
+    "steps": [
+      "Re-read every cited line in a clean checkout at the audited commit and compared it with the claim and the original reasoning.",
+      "Nothing was built or run: this check was code reading only, and no test or boot was used."
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "closed": "2026-12-03"
+  }
+}

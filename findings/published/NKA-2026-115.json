@@ -1,0 +1,44 @@
+{
+  "id": "NKA-2026-115",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "severity": "low",
+  "cvss": "CVSS:4.0/AV:A/AC:H/AT:P/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N",
+  "title": "Refusal of unauthenticated Bluetooth input on the lock screen depends on the compositor's trusted-band hold and not on the session being locked",
+  "component": "capsule_input_router route and bond refusal",
+  "confidence": "supported",
+  "adversary": "A3",
+  "preconditions": [
+    "A radio-range device with a Just Works (unauthenticated) Bluetooth bond to the machine, or one impersonating such a device",
+    "The session is locked and the trusted-band hold is absent or has lapsed, for example at the start of a lock or after the compositor stalls for more than 3 seconds",
+    "Not tested on a running build; how long each window lasts is not known"
+  ],
+  "location": "kernel:userland/capsule_input_router/src/route/bond.rs:20-22,31-32,52-61; kernel:userland/capsule_input_router/src/route/dispatch.rs:32-45; kernel:userland/capsule_input_router/src/route/refuse.rs:31-55; kernel:userland/capsule_input_router/src/route/trusted_hold.rs:25,44-46; kernel:userland/capsule_input_router/src/route/session_lock.rs:21-23,132-145; kernel:userland/capsule_driver_bt_usb/src/link/trust.rs:19-22; kernel:userland/capsule_desktop_shell/src/server/lock/mod.rs:20-21,67-76; kernel:userland/compositor/src/state/trusted_rule.rs:38-39,52-63; kernel:userland/compositor/src/server/trusted_notice.rs:38-47",
+  "description": "The Bluetooth driver stamps events from a Just Works bond as Bluetooth without the authenticated bit (trust.rs:19-22). route_event refuses such an event only when the attention chord is pressed or the trusted-band hold is live: with no hold and no chord, refuse returns false (bond.rs:55-60). The hold lapses 3000 ms after the last notice from the compositor (trusted_hold.rs:25,44-46). The refusal runs first and does not look at session_locked, which is consulted only afterwards (dispatch.rs:40-45). While locked, every key goes to the shell lock screen (session_lock.rs:132-137), and the bond bits are stripped before delivery, so the shell cannot tell the device apart (bond.rs:31-32). In normal running the compositor refreshes the hold every second, so the gap is limited to these windows: the start of every lock, where the router is told to lock before the band is repainted and the first notice is sent (lock/mod.rs:67-76, trusted_rule.rs:38-39,52-63); a compositor stalled or dead for more than 3 seconds while locked (session_lock.rs:21-23); a shell that ends while locked; and notices lost because the router inbox is full, which needs a local IPC capsule working with the radio attacker.",
+  "impact": "Typed characters from an unauthenticated Bluetooth device reach the lock-screen passphrase field in those windows, which the design says must not happen. The gain is passphrase guesses. The keyring holds wrong entries back, and the rate was not read. While the session is unlocked the same device already types into the focused window by design (bond.rs:59).",
+  "scenario": [
+    "An attacker with a Just Works bond, or impersonating one, sends key events marked as Bluetooth without the authenticated bit.",
+    "The session locks, or the compositor stalls for more than 3 seconds, so the trusted-band hold is absent.",
+    "refuse returns false, session_locked sends the events to the shell, and they reach the passphrase field."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "An independent check read the cited code at the audited commit; it was code reading and nothing was run.",
+      "The cited lines were read again at the commit when this record was written, and they agree with the description.",
+      "Not tested: the window length on a booted build, and whether the input proof tests show an unproven key delivered with the session locked and no hold.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "In refuse, also refuse unproven Bluetooth events while the session is locked or a locked post is recent, whatever the hold, so the lock screen does not depend on the compositor's lease.",
+  "status": "open"
+}

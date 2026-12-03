@@ -1,0 +1,44 @@
+{
+  "id": "NKA-2026-158",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-11-25",
+    "published": "2026-12-03"
+  },
+  "severity": "informational",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "title": "A trust-anchor key with valid_until_ms 0 means no expiry in the decoder and in nonos-sign, but the kernel's verifier treats it as already expired once the clock is plausible",
+  "component": "trust anchor policy decode, nonos-sign, kernel id-cert verifier",
+  "confidence": "confirmed",
+  "adversary": "A4",
+  "preconditions": [
+    "A trust-anchor policy with valid_until_ms 0 on a key, which the project's signer produces by default when --valid-until-ms is left out",
+    "A wall clock above 2020-01-01, so that the kernel enforces validity windows",
+    "The shipped policy does not have this value"
+  ],
+  "location": "kernel:src/security/nonos_trust_anchor/decode/keys.rs:42-48; kernel:nonos-sign/src/verify/cert.rs:52-58; kernel:src/security/nonos_id_cert/verify/dispatch.rs:33-46; kernel:src/kernel_core/process_spawn/capsule_spawn/from_vfs/validity_clock.rs:18-30; kernel:nonos-sign/src/cli/trust_policy/args.rs:34-38; kernel:nonos-sign/src/cli/trust_policy/args.rs:70-73",
+  "description": "The decoder accepts valid_until_ms 0 (keys.rs:45) and nonos-sign treats it as no expiry (cert.rs:55). The kernel's verifier skips a key when ts >= key.valid_until_ms with no exemption for 0 (dispatch.rs:35-40), and then returns TrustAnchorBadSig (dispatch.rs:45). The timestamp is Some only when the clock is at or above 2020-01-01 (validity_clock.rs:18-30). The signer's mk-trust-policy command starts valid_until at 0 and uses it when the flag is omitted (args.rs:36,72). The shipped policy has both keys valid from 2026-01-01 to 2030-01-01 and does not hit the case.",
+  "impact": "A policy made with the signer's default would pass the tool's own verifier and then every capsule certificate would be refused by the kernel once the clock is set. This fails closed and is an availability and consistency problem caused by a signing mistake, not a bypass. The reverse direction (kernel accepts what the tool refuses) was not found.",
+  "scenario": [
+    "Someone runs mk-trust-policy without --valid-until-ms.",
+    "nonos-sign accepts certificates under the policy.",
+    "The kernel built with that policy refuses every certificate once the wall clock is plausible."
+  ],
+  "evidence": {
+    "reproduced": true,
+    "steps": [
+      "An independent session reran the tool side: the audit's test added to nonos-sign printed test ws19_ta::ws19_ta_key_window ... ok, 1 passed.",
+      "It reproduced the kernel side on a host using the kernel's own source: tools/nonos-launch-bench includes src/security/nonos_trust_anchor and src/security/nonos_id_cert by path (kernel:tools/nonos-launch-bench/src/security.rs:24-38). With a probe that sets both keys' valid_until to 0 it printed: policy=zero now=None -> Ok; now=2027 -> Err(TrustAnchorBadSig(Ed25519)); now=2031 -> Err(Expired). With the original policy: now=2027 -> Ok.",
+      "The shipped policy decodes to two keys valid from 1767225600000 to 1893456000000.",
+      "Not done: no booted kernel was run with such a policy."
+    ]
+  },
+  "remediation": "Make the kernel treat valid_until_ms 0 the same way as the decoder and the tool (add the zero exemption in dispatch.rs), or make the decoder and the tool refuse 0 and make mk-trust-policy require --valid-until-ms. Add a test that runs both verifiers on the same policy.",
+  "status": "open"
+}

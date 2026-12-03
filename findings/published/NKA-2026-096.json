@@ -1,0 +1,47 @@
+{
+  "id": "NKA-2026-096",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "severity": "low",
+  "cvss": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:A/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N",
+  "title": "The browser cookie jar accepts a Domain attribute that names a public suffix with a dot, so a site under co.uk can plant a cookie that is sent to every other co.uk host",
+  "component": "capsule_browser cookie jar",
+  "confidence": "supported",
+  "adversary": "A2",
+  "preconditions": [
+    "Control of a web site or page under a multi-label public suffix (for example a host under co.uk), reached over any of the three networks",
+    "A victim site under the same suffix that is visited in the same network's jar",
+    "Cookies without HttpOnly are also readable by the victim site's scripts",
+    "Not run; no unit test was run"
+  ],
+  "location": "kernel:userland/capsule_browser/src/browser/fetch/land/respond.rs:39-41; kernel:userland/capsule_browser/src/browser/cookie/store.rs:91-99; kernel:userland/capsule_browser/src/qjs_bridge/cookie.rs:40-43; kernel:userland/capsule_browser/src/browser/cookie/parse.rs:43-46; kernel:userland/capsule_browser/src/browser/cookie/parse.rs:67-72; kernel:userland/capsule_browser/src/browser/cookie/parse.rs:128-132; kernel:userland/capsule_browser/src/browser/cookie/matching.rs:21-30; kernel:userland/capsule_browser/src/browser/cookie/jar.rs:62-72; kernel:userland/capsule_browser/src/browser/cookie/jar.rs:89-99; kernel:userland/capsule_browser/src/browser/cookie/jars.rs:29-46",
+  "description": "A Set-Cookie line from a response, or a write to document.cookie, reaches parse. The Domain value has a leading dot removed and is lowercased, with no other filter (parse.rs:128-132). In parse.rs:67-72 a Domain that the request host sits under (domain_match, matching.rs:21-30) is accepted, and the only suffix test refuses a single-label Domain that is not the host (parse.rs:70). A Domain of co.uk contains a dot, so a host a.co.uk passes both tests and the cookie is stored as a domain cookie (host_only false). The header function then sends it to any host for which domain_match holds, such as b.co.uk, and shows it to scripts unless it is HttpOnly (jar.rs:89-99). The source comment states there is no public suffix list and presents the single-label refusal as the guard (parse.rs:43-46); that guard does not cover suffixes with more than one label. A search of the capsule and toolkit found no public suffix list. The jars are split by network only (jars.rs:29-46), not by site. Rules about overwriting an existing HttpOnly or HTTPS-only cookie of the same name, domain and path (jar.rs:62-72) do not apply, because the planted cookie has a different domain and sits beside the victim's cookie.",
+  "impact": "Cross-site cookie injection between unrelated sites that share a public suffix, within one network's jar: session fixation, login CSRF or a planted tracking identifier. No memory corruption and no capsule privilege is involved.",
+  "scenario": [
+    "A page or response from a.co.uk sets a cookie with Domain=co.uk.",
+    "The jar stores it as a domain cookie, because co.uk contains a dot and a.co.uk sits under it.",
+    "The user then visits b.co.uk over the same network. The jar sends the planted cookie with the request and, if it lacks HttpOnly, shows it to the page's scripts.",
+    "The victim site reads a cookie value that the other site chose."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "An initial read-only review found that the one-label test does not cover a suffix with a dot.",
+      "An independent second review confirmed each line at the audited commit. It searched the capsule and toolkit for a public suffix list and found only the comment that says there is none. It tried: the per-network jars (they partition by network and not by site), the prefix and HTTPS-only rules (they stop only prefixed names and HTTPS-only cookies set over http, and an ordinary name passes), and the same-name overwrite rules (they do not apply to a cookie with a different domain). The published finding on the browser HTML tree builder is a different bug.",
+      "Not checked: site isolation outside the cookie module, which was not read.",
+      "Not done: the unit test (parse a cookie with Domain=co.uk for a.co.uk, then ask the jar for the header for b.co.uk) was not run.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Ship a compact public suffix list and, when the Domain attribute is a public suffix, treat the cookie as host-only as RFC 6265 section 5.3 describes, or refuse it. A regression test would parse the cookie above and assert that the header for b.co.uk does not contain it.",
+  "status": "open"
+}

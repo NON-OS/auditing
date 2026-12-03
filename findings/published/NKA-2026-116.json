@@ -1,0 +1,44 @@
+{
+  "id": "NKA-2026-116",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "severity": "low",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:L/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N",
+  "title": "Any capsule that can message the input router can hold the screen awake and, when the user enabled it, postpone auto-lock, or fill the sixteen inhibitor slots",
+  "component": "capsule_input_router idle inhibit",
+  "confidence": "supported",
+  "adversary": "A1",
+  "preconditions": [
+    "A capsule that holds IPC and whose peer list is absent or names the input router",
+    "For the auto-lock effect, the user has turned on the lock-inhibit-holds setting, which is off by default",
+    "Not tested on a running build"
+  ],
+  "location": "kernel:userland/capsule_input_router/src/server/handlers/idle_inhibit.rs:19,27-37; kernel:userland/capsule_input_router/src/state/idle/inhibit.rs:24-58; kernel:userland/capsule_input_router/src/state/idle/mod.rs:25,65-78; kernel:userland/capsule_input_router/src/state/idle/auto_lock.rs:19-22,49-55; kernel:userland/capsule_input_router/src/server/drain_ipc.rs:39-41,56; kernel:userland/capsule_input_router/src/server/runner.rs:116-121; kernel:userland/capsule_policy/src/store/defaults/store.rs:32; kernel:src/services/registry/held_lists.rs:28-74; kernel:src/services/registry/peers_inbox.rs:29-34,54-61; kernel:src/services/registry/held_gate.rs:51-58",
+  "description": "The idle-inhibit handler validates only the body, and its header says any client may use it (idle_inhibit.rs:19,27-37). drain_ipc dispatches it with only the kernel-supplied sender pid and no policy (drain_ipc.rs:39-41,56). The input router is on no held list, so the kernel admits sends from any IPC holder whose peer list allows it (peers_inbox.rs:29-34,54-61, held_gate.rs:51-58). Up to 16 inhibitors are kept by sender pid, and a full table returns E_BUSY (inhibit.rs:24-44, mod.rs:25). While any inhibitor is held and the lock-inhibit-holds setting is true, due() is false and the auto-lock notice is not sent (auto_lock.rs:49-55). The setting defaults to false (defaults/store.rs:32), so by default only the screen blank is held back (mod.rs:65-78). An inhibit ends only when the holder exits or sends 0 (inhibit.rs:46-58). The behaviour is the documented design for a legitimate inhibitor (auto_lock.rs:19-22); what is missing is any limit on who counts as one. The subscribe operation has no caller check either, but a subscription only filters what a process already receives, and no route was found where it gains another process's input.",
+  "impact": "With the non-default setting, a hostile capsule can keep an unattended session from auto-locking, which weakens a physical-access defence. With the default, it can keep the screen from blanking, or fill the sixteen slots so that a legitimate player's inhibit gets E_BUSY and its screen blanks. No leak, no corruption and no privilege gain.",
+  "scenario": [
+    "A capsule with IPC sends the input router an idle-inhibit request with body 1.",
+    "The router records the capsule's pid as an inhibitor and keeps it until the capsule exits or sends 0.",
+    "With lock-inhibit-holds on, the auto-lock notice is never sent while the capsule lives; the capsule can also repeat this from other pids to fill the 16 slots."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "An independent check read the cited code at the audited commit; it was code reading and nothing was run.",
+      "The cited lines were read again at the commit when this record was written, and they agree with the description.",
+      "Not checked: whether several threads of one capsule count as separate sender pids, which would let one capsule fill all 16 slots alone.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Admit idle-inhibit only from processes with a visible surface as the compositor reports it, or when lock-inhibit-holds is on honour only inhibitors on a short allowlist, and bound one capsule, with all its threads, to one slot.",
+  "status": "open"
+}

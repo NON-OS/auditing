@@ -1,0 +1,45 @@
+{
+  "id": "NKA-2026-106",
+  "title": "capsule_browser's DOM cycle guard stops after 512 ancestors, so a page script can build a cycle and the unbounded recursive text walk overflows the capsule stack",
+  "component": "userland capsule_browser DOM (attach, textContent walk)",
+  "severity": "low",
+  "confidence": "supported",
+  "adversary": "A1",
+  "preconditions": [
+    "The person loads a page whose script runs in the browser's JavaScript engine",
+    "The script creates at least 600 elements (the node cap is 60,000)"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:userland/capsule_browser/src/browser/dom/attach.rs:19,29-45; kernel:userland/capsule_browser/src/qjs_dom/create.rs:25-34; kernel:userland/capsule_browser/src/browser/dom/create.rs:27; kernel:userland/capsule_browser/src/browser/dom/limits.rs:17; kernel:userland/nonos_qjs/vendor/dom_el_tree.inc:8-12; kernel:userland/nonos_qjs/vendor/dom_el_props.inc:15-18; kernel:userland/capsule_browser/src/qjs_dom/text.rs:26-33,64-71; kernel:userland/capsule_browser/src/qjs_bridge/mod.rs:31-35; kernel:userland/capsule_browser/src/browser/qjs_run.rs:43,51,61,80-93; kernel:src/kernel_core/process_spawn/user_stack.rs:23-29",
+  "cvss": "CVSS:4.0/AV:N/AC:H/AT:N/PR:N/UI:A/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N",
+  "description": "Dom::attach refuses a move that would make a node its own ancestor, but its upward walk stops after MAX_ANCESTRY = 512 hops (kernel:userland/capsule_browser/src/browser/dom/attach.rs:19,31-40). When the hop cap ends the walk, the move is accepted: the node is detached, its parent is set and it is pushed into the new parent's children (kernel:userland/capsule_browser/src/browser/dom/attach.rs:41-44). A script can create 600 elements, which the node cap allows (kernel:userland/capsule_browser/src/browser/dom/create.rs:27; kernel:userland/capsule_browser/src/browser/dom/limits.rs:17), append a[i-1] to a[i] for each (each walk is short and accepted), then call a599.appendChild(a0): the walk from a599 stops after 512 hops without reaching a0, so the cycle is made. appendChild reaches Dom::attach through njs_dom_append, which checks only that both ids are non-negative (kernel:userland/nonos_qjs/vendor/dom_el_tree.inc:8-12; kernel:userland/capsule_browser/src/qjs_dom/create.rs:30-34). The textContent getter calls njs_dom_get_text (kernel:userland/nonos_qjs/vendor/dom_el_props.inc:15-18), which calls collect_text on the chosen node (kernel:userland/capsule_browser/src/qjs_dom/text.rs:64-71). collect_text recurses over children with no depth bound and no visited set (kernel:userland/capsule_browser/src/qjs_dom/text.rs:26-33), so on the cycle it never ends. The code itself says a script-built tree can hold a cycle (kernel:userland/capsule_browser/src/qjs_bridge/mod.rs:31-35), and bounds its own ancestor walk there, but text.rs has no such bound. The script engine's stack limit and time budgets (kernel:userland/capsule_browser/src/browser/qjs_run.rs:43,51,61) cover the interpreter, not this native Rust recursion. A chain deeper than the stack allows, with no cycle, would end the same way; that was not computed. Unmapped guard page below the stack (kernel:src/kernel_core/process_spawn/user_stack.rs:23-29) makes the overflow a fault rather than a write past the stack.",
+  "impact": "A page can end the browser capsule by stack overflow. The effect is availability of the one browser capsule; no effect outside it was shown. Other recursive walkers (inner HTML serialisation, layout) may loop on the same cycle; they were not read. Whether the fault handler could map the guard address instead of ending the capsule was not traced (kernel:src/interrupts/handlers/exceptions/page_fault.rs not read).",
+  "scenario": [
+    "The script creates 600 elements and appends each to the previous one, then calls a599.appendChild(a0).",
+    "Dom::attach walks 512 ancestors from a599, never reaches a0, and accepts the move, so a0 and a599 form a cycle.",
+    "The script reads a0.textContent; collect_text recurses around the cycle until the capsule stack overflows and the capsule ends."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "A sweep pass read attach, the script bridge and the text walk and described the cycle and the unbounded recursion.",
+      "An independent refutation pass checked the chain from the script's appendChild and textContent to the Rust functions, looked for a cap or visited check, a filter in the C glue, and the time budget as a stop, and found none. It found the stack guard page and the stack probe setting in the user target (kernel:userland/x86_64-nonos-user.json:38), so the overflow should fault on the guard.",
+      "Another sweep candidate has the same root cause in the attach hop cap and lacked the uncapped walker; this write-up covers both.",
+      "Neither pass built or ran anything; no reproduction was attempted.",
+      "Not checked: the capsule stack size on a running build, other recursive walkers, and the fault handler's treatment of the guard address.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Make Dom::attach refuse the move (return false) when the walk ends on the hop cap, or walk without a cap since the node count is bounded. Give collect_text and every recursive walker in qjs_dom an explicit depth bound, or make them iterative with a visited limit. Add a test that builds the 600-node chain and the closing append.",
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

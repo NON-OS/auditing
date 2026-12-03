@@ -1,0 +1,31 @@
+{
+  "id": "NKA-CLOSED-2026-024",
+  "title": "The Multiboot2 ELF-sections tag parser has unbounded sizes, but the parser has no caller",
+  "component": "x86_64 Multiboot2 info parser (unused code)",
+  "claim": "The ELF-sections tag parser reserves a vector from an unbounded count, multiplies in u32, and reads 64 bytes at an offset not bounded by the tag size, so a crafted tag could abort boot or read outside the tag.",
+  "location": "kernel:src/arch/x86_64/multiboot/state/parse/elf.rs:42-52; kernel:src/arch/x86_64/multiboot/state/parse/elf.rs:68-69; kernel:src/arch/x86_64/multiboot/state/parse/core.rs:121; kernel:src/arch/x86_64/multiboot/ops/init.rs:33-42",
+  "affected": {
+    "release": true,
+    "main": false,
+    "main_checked": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "why_not_a_finding": "The reading is accurate (kernel:src/arch/x86_64/multiboot/state/parse/elf.rs:42-52 checks only a minimum size), but the only caller is the tag walk, reachable only through init_with_info, which nothing calls (kernel:src/arch/x86_64/multiboot/ops/init.rs:33-42; kernel:scripts/baselines/unreachable.txt:1253). The stored elf_sections field has no reader outside the parser.",
+  "routes_tried": [
+    "Searched for another caller of the ELF-sections parser: none.",
+    "Searched for a reader of the stored sections that could expose the bytes read: none outside the module.",
+    "Not run: nothing was built or booted. This is a separate defect from the tag-walk case but has the same reachability."
+  ],
+  "evidence": {
+    "checked_independently": true,
+    "steps": [
+      "Read the code and searched callers at the audited commit; nothing was built or run."
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "closed": "2026-12-03"
+  }
+}

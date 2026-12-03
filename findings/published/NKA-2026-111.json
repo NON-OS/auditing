@@ -1,0 +1,44 @@
+{
+  "id": "NKA-2026-111",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "severity": "low",
+  "cvss": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:N/VI:L/VA:L/SC:N/SI:N/SA:N",
+  "title": "NVMe driver answers refused senders to the kernel's reply endpoint with the sender's request id, so any IPC capsule can plant a reply the kernel's storage client accepts",
+  "component": "capsule_driver_nvme server and kernel lifecycle transport",
+  "confidence": "supported",
+  "adversary": "A1",
+  "preconditions": [
+    "A capsule that holds the IPC capability",
+    "The kernel's storage client uses the NVMe capsule and its request id can be guessed or sprayed",
+    "Not tested on a running build"
+  ],
+  "location": "kernel:userland/capsule_driver_nvme/src/protocol/decode.rs:19-35; kernel:userland/capsule_driver_nvme/src/server/runner.rs:57-60; kernel:userland/capsule_driver_nvme/src/server/medium_rule.rs:30-35; kernel:userland/capsule_driver_nvme/src/server/error.rs:23-27; kernel:userland/capsule_driver_nvme/src/protocol/encode.rs:19-27; kernel:userland/capsule_driver_nvme/src/protocol/endpoint.rs:18; kernel:src/services/lifecycle/transport.rs:164-187; kernel:src/services/lifecycle/transport.rs:40-47; kernel:src/kernel_core/process_spawn/capsule_spawn/runner/install/install.rs:97,111-112; kernel:src/services/registry/held_gate.rs:36-39; kernel:src/syscall/microkernel/ipc/send_redirect.rs:36-55; kernel:src/hardware/nvme_capsule/client/native.rs:46-75",
+  "description": "The NVMe driver checks only the magic and version of a request header (decode.rs:19-35). A sender without pid 0 or the store-write right is refused, and the refusal is a reply that copies the sender's request id (encode.rs:19-27) and is sent to the kernel reply endpoint, not back to the sender (runner.rs:57-60, error.rs:23-27, endpoint.rs:18). The health-check operation is open to every sender and answers status 0 the same way. The send gate admits any IPC holder, because driver.nvme0 is on no held list (install.rs:111-112, held_gate.rs:36-39). The kernel client matches a reply by request id only, drops non-matching replies and returns the first match (transport.rs:164-187). Ids come from a counter that only increments (transport.rs:40-47), and the client does not flush the reply inbox before it sends. A forged reply placed while the kernel is idle is matched by the next request with that id.",
+  "impact": "The kernel's own storage requests can be made to fail with an attacker-chosen error (-13), or a write or flush can be reported done by a forged status 0 before the driver has run it. This is availability and status integrity of kernel storage I/O. The real command stays queued and still runs. No data is read or written by the attacker and no memory is corrupted.",
+  "scenario": [
+    "A capsule with IPC sends the NVMe driver a valid header with an operation the capsule is refused, or a health check, and a request id it chose.",
+    "The driver sends the reply to the kernel reply endpoint, which is the driver's own reply inbox.",
+    "The kernel's next storage round trip with that id takes the planted status instead of the real one."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "An independent check read the cited code at the audited commit; it was code reading and nothing was run.",
+      "The cited lines were read again at the commit when this record was written, and they agree with the description.",
+      "No fuzz target covers the decode and runner path.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "In the kernel round trip, drain the reply inbox before sending and accept a reply only if its operation also matches the request. In the driver, answer refused and non-kernel senders to the sender (send to its pid) and never to the kernel reply endpoint. The same root cause exists in other drivers that reply to the kernel reply endpoint, so one kernel-side fix should close the class.",
+  "status": "open"
+}

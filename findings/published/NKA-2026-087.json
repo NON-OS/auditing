@@ -1,0 +1,43 @@
+{
+  "id": "NKA-2026-087",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "severity": "low",
+  "confidence": "supported",
+  "title": "The virtio ACCESS_PLATFORM probe reads two registers at a device-chosen offset through one mapped page, so an offset ending in 0xFF9 to 0xFFF reads past the page and faults in kernel mode",
+  "component": "hardware broker confinement (virtio probe)",
+  "adversary": "A3",
+  "cvss": "CVSS:4.0/AV:P/AC:L/AT:P/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N",
+  "preconditions": [
+    "A PCI device, or a hypervisor device model, that presents vendor 0x1AF4, a modern device id in 0x1040-0x107F, a memory BAR of at least 8 KiB and a vendor capability (id 0x09, cfg_type 1) whose offset ends in 0xFFC, or in 0xFF9 to 0xFFB for an unaligned read",
+    "An IOMMU unit in service, so that the claim path runs the probe",
+    "Any capsule's claim of the device triggers it; the image's virtio driver capsules claim at boot, so no hostile capsule is needed"
+  ],
+  "location": "kernel:src/hardware/broker/confine/virtio_rule.rs:47-66; kernel:src/hardware/broker/confine/virtio.rs:48-63; kernel:src/hardware/broker/confine/gates.rs:30-36; kernel:src/drivers/pci/bar_page.rs:31-36; kernel:src/interrupts/handlers/exceptions/page_fault.rs:54; kernel:src/interrupts/handlers/exceptions/page_fault.rs:82-95",
+  "description": "common_cfg returns the BAR index and a 32 bit offset read from the device's own capability, checking only that the BAR index is below 6 (virtio_rule.rs:59-61). platform_bit checks only that offset + 8 is within the BAR size (virtio.rs:51-52), takes the page that contains the address (virtio.rs:53) and maps exactly one page (bar_page.rs:31-32). It then reads and writes registers at va + (at - page) + r for r = 0 and 4 (virtio.rs:54-62). When (at - page) is 0xFFC the second register lies in the next virtual page, which this function did not map; the comment at virtio.rs:56-58 assumes both registers are inside the one page. An offset of 0xFF9 to 0xFFB also crosses with the select register, and makes the access unaligned. The MMIO window is a bump allocator with no guard pages, so the next page is normally unmapped, and a kernel-mode fault ends in kernel_panic and boot::panic::fatal (page_fault.rs:54, 82-95). If another CPU maps a device between the map and the read, the read (and for an unaligned offset the write) lands in that device's registers instead.",
+  "impact": "A kernel panic driven by device-controlled configuration data, at every boot while the device is present: denial of service by a hostile or emulated device. No integrity or confidentiality effect was shown in the uncontended case; the concurrent mapping case was not shown to be reachable.",
+  "scenario": [
+    "The device presents a common configuration capability with offset 0x1FFC in a 16 KiB BAR.",
+    "A driver capsule claims it; the claim runs the probe through gates::admit and virtio::may_confine.",
+    "The probe maps one page and reads the second register at the start of the next, unmapped page; the kernel page fault handler ends in a fatal stop."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "A first read of the code found the chain: the offset flow from the capability to the single page mapping.",
+      "An independent check traced what lies after the page (a bump allocator with no guard page, never reused), the fault handling for a kernel-mode fault in the non-present half (fatal), and the host proofs, which test other offsets but not a page straddling one. It found no bound other than the BAR size. It did not run a device model with a patched capability.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "In platform_bit refuse unless the offset is a multiple of 4 and (at - page) + FEATURE + 4 is at most the page size, or map two pages when the window straddles, and add a proof case with offset 0xFFC. Test: QEMU with intel-iommu and a virtio-pci device whose common configuration offset is patched to 0x1FFC in a 16 KiB BAR; boot the standard image and expect a fatal page fault at the claim.",
+  "status": "open"
+}

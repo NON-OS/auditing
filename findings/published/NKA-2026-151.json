@@ -1,0 +1,41 @@
+{
+  "id": "NKA-2026-151",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-11-23",
+    "published": "2026-12-03"
+  },
+  "severity": "informational",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "title": "The bt_usb_proofs Kani harnesses do not compile under the Kani version the CI pins, and the crate is outside the CI loop so nothing shows it",
+  "component": "verification (bt_usb_proofs, Kani)",
+  "confidence": "confirmed",
+  "adversary": "A4",
+  "preconditions": [
+    "None for an attacker; this is a proof build failure"
+  ],
+  "location": "kernel:userland/bt_usb_proofs/src/directed_proofs/kani_proofs.rs:22-36; kernel:userland/nonos_aes/src/hardware.rs:58-61; kernel:.github/workflows/verify.yml:107-118",
+  "description": "bt_usb_proofs holds two Kani harnesses (kani_proofs.rs:24,34). Under Kani 0.67.0, the version the CI installs (verify.yml:107-110), the crate does not build: nonos_aes calls core::arch::x86_64::__cpuid outside an unsafe block (hardware.rs:60), which the newer toolchain bundled with Kani rejects. The crate is not in the CI loop (verify.yml:112-118), so no job fails. The two harnesses are still counted in the project's harness total.",
+  "impact": "The two Bluetooth and USB proofs cannot be checked with the pinned Kani. No runtime effect. The same cause very likely affects other proof crates that depend on nonos_aes, which was not run.",
+  "scenario": [
+    "Someone runs cargo kani in userland/bt_usb_proofs with the CI's Kani.",
+    "The build fails and no harness runs."
+  ],
+  "evidence": {
+    "reproduced": true,
+    "steps": [
+      "An independent session installed the CI's Kani (cargo install --locked kani-verifier --version 0.67.0, then cargo kani setup) and ran cd userland/bt_usb_proofs && cargo kani --output-format terse. It printed: error[E0133]: call to unsafe function core::arch::x86_64::__cpuid is unsafe and requires unsafe function or block --> userland/nonos_aes/src/hardware.rs:60:16, error: could not compile nonos_aes (lib) due to 1 previous error, error: Failed to execute cargo (exit status: 101).",
+      "Control: cargo build in the same crate on the repository toolchain finished.",
+      "grep over .github, the Makefile and scripts found no reference to bt_usb_proofs.",
+      "Not done: a newer Kani was not tried."
+    ]
+  },
+  "remediation": "Wrap the __cpuid calls in unsafe blocks, add bt_usb_proofs to the CI loop, and fail the job when a crate has no harness.",
+  "status": "open"
+}

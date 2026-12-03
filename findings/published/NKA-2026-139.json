@@ -1,0 +1,43 @@
+{
+  "id": "NKA-2026-139",
+  "title": "One compromised application holding FileSystem can occupy every generated tool's fixed slot with MkToolRun, so the person's own terminal run of that tool is refused",
+  "component": "tool capsules (MkToolRun, tool_capsules)",
+  "severity": "informational",
+  "confidence": "supported",
+  "adversary": "A1",
+  "preconditions": [
+    "The capsule holds IPC, CoreExec, Memory and FileSystem, the caps a generated tool gets",
+    "The kernel is built with nonos-tool-capsules; whether the release image enables it was not checked",
+    "A tool that reads standard input and is never fed (not checked against the built binaries)"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:src/syscall/contract/cap_table/mk_surface.rs:55; kernel:src/userspace/tool_capsules/run.rs:55-58; kernel:src/userspace/tool_capsules/bound.rs:25-40; kernel:src/userspace/tool_capsules/spec.rs:41-45; kernel:src/kernel_core/process_spawn/capsule_spawn/runner/install/install.rs:42-44; kernel:src/syscall/microkernel/proc_stdin/read.rs:28-45; kernel:toolchain/nonos-std/sys/stdio/nonos.rs:60-79; kernel:userland/capsule_terminal/src/command/builtin/tool_busy.rs:36-46",
+  "cvss": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "description": "The syscall gate admits MkToolRun on IPC alone (mk_surface.rs:55), but run_named then checks that the caller holds every capability the tool gets (run.rs:55, bound.rs:25-40), and generated tools get CoreExec, IPC, Memory and FileSystem (spec.rs:41-45). Many ordinary applications hold FileSystem, so a compromised one qualifies. Each tool has one fixed name and endpoint; installing a second instance fails on the duplicate endpoint (install.rs:42-44). MkStdinRead returns 0 when nothing is queued (proc_stdin/read.rs:41-43) and the std reader loops with a yield on 0 and treats only a negative value as end of input (nonos.rs:65-79), so a tool that reads standard input and is never fed stays alive. The terminal retries only for the linux tool and for any other tool prints that one is already running (tool_busy.rs:36-46).",
+  "impact": "The person's own run of that tool in the terminal is refused while the holder lives; one application could hold all generated tools. No confidentiality or integrity effect. Availability of non-security command line tools.",
+  "scenario": [
+    "A compromised application with FileSystem calls MkToolRun for a tool that reads standard input and does not feed it.",
+    "The tool keeps spinning on its input and keeps its slot.",
+    "The terminal reports that one is already running."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "Read the files at the audited commit; an independent check corrected the precondition from IPC only to the four capabilities and re-read the retry logic. Nothing was run.",
+      "Not checked: whether the tools read standard input with no arguments, what removes the input queue when the parent exits, and whether the person can end the holder.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Have the kernel own tool instances per caller or end a tool when its parent ends, close an unfed standard input after a bound, and let the terminal show who holds a slot.",
+  "dates": {
+    "reported": "2026-11-20",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

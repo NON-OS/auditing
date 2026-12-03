@@ -1,0 +1,44 @@
+{
+  "id": "NKA-2026-124",
+  "title": "net.anon accepts RELAY_DATA past a zero circuit or stream window and appends it to the stream buffer without a cap, so a hostile relay can exhaust the capsule heap",
+  "component": "userland capsule_net_anon (inbound data, windows)",
+  "severity": "low",
+  "confidence": "supported",
+  "adversary": "A2",
+  "preconditions": [
+    "The attacker operates a relay on a circuit this machine built, in practice the exit",
+    "A stream is open on that circuit and the caller drains slower than the relay sends",
+    "Not reproduced; stream id predictability not checked"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:userland/capsule_net_anon/src/manager/inbound/data.rs:30-66; kernel:userland/capsule_net_anon/src/manager/inbound/route.rs:28-38; kernel:userland/capsule_net_anon/src/stream/grant.rs:23-43; kernel:userland/capsule_net_anon/src/manager/out/sendme_tick.rs:50-60; kernel:userland/capsule_net_anon/src/server/handlers/recv.rs:36-44; kernel:userland/libc/src/heap/init.rs:22-26",
+  "cvss": "CVSS:4.0/AV:N/AC:H/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N",
+  "description": "data() lowers the last hop deliver_window and the stream deliver_window with saturating_sub and never tests either for zero (data.rs:34,63), then appends the body to stream.inbound (data.rs:65). route.rs sends RELAY_DATA to data() without a window test and without checking which hop sent it (route.rs:28-38). The only backpressure is withholding SENDMEs when inbound passes a high-water mark (grant.rs:38-41; sendme_tick.rs:50), which bounds a relay that honours windows and does not stop one that ignores them. A cap on inbound exists only on the onion descriptor and names paths (onion/directory.rs:70; names.rs:140). The comment at grant.rs:23-29 names the 16 MiB heap exhaustion this backpressure exists to prevent. The Tor specification asks for the circuit to be closed on a window violation.",
+  "impact": "stream.inbound can grow until the 16 MiB heap is exhausted when a relay sends faster than the caller reads. The capsule then aborts and every local user of net.anon loses its circuits and streams, not only the user of the hostile relay. Availability only.",
+  "scenario": [
+    "A local caller opens a stream through a circuit whose exit is the attacker relay.",
+    "The relay sends RELAY_DATA cells past the window, at link rate (the pump takes up to 1024 cells per 40 ms tick).",
+    "stream.inbound grows faster than OP_RECV drains it until allocation fails and the capsule aborts."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "The sweep read data() and the window uses and named the missing check.",
+      "An independent review grepped every use of deliver_window in the capsule and found only the two subtractions, the SENDME additions and the initialisers. It looked for another cap on stream.inbound and for a hop check and found none for caller streams.",
+      "No boot or hostile relay was run. Whether the supervisor restarts the capsule after an abort was not determined.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "In data(), close the circuit with DESTROY when the last hop or the stream window is already zero, and drop DATA that does not come from the stream hop. Optionally cap stream.inbound as a second line.",
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

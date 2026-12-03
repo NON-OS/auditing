@@ -1,0 +1,47 @@
+{
+  "id": "NKA-2026-090",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "severity": "low",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N",
+  "title": "Every interrupt-route write adds a memory proof entry that is never removed, so a driver capsule that binds and unbinds an INTx line in a loop grows the kernel heap without bound",
+  "component": "memory proof system, IOAPIC route programming, IRQ broker",
+  "confidence": "supported",
+  "adversary": "A1",
+  "preconditions": [
+    "Code execution in a capsule that holds the Driver capability and the IRQ capability",
+    "A live claim on a device whose INTx line is not reserved",
+    "The number of iterations needed to exhaust the heap (about 10^6 at roughly 100 bytes an entry) and the time per iteration were not measured",
+    "Not run on a booted build"
+  ],
+  "location": "kernel:src/memory/proof/manager/audit.rs:26; kernel:src/memory/proof/manager/proof.rs:25-41; kernel:src/memory/proof/manager/api.rs:91-93; kernel:src/arch/x86_64/interrupt/ioapic/ops_route/program_remapped.rs:49-53; kernel:src/arch/x86_64/interrupt/ioapic/ops_route/program_route.rs:39-43; kernel:src/hardware/broker/irq/bind/intx.rs:49; kernel:src/hardware/broker/irq/bind/intx_line.rs:24-37; kernel:src/hardware/broker/irq/release/unwind.rs:38-50; kernel:src/syscall/contract/cap_table/mk_device.rs:28-31; kernel:src/memory/layout/constants/regions.rs:34; kernel:src/lib.rs:77-81",
+  "description": "create_proof takes a fresh id from a counter, hashes a small buffer and inserts a MemoryProof into the proofs map under that id (proof.rs:26,37-39). Nothing in src/memory/proof removes an entry from that map. audit_phys_alloc calls create_proof (api.rs:91-93), and both IOAPIC route writers call audit_phys_alloc after every successful route write (program_remapped.rs:49-53, program_route.rs:39-43). The capsule path for an INTx line reaches those writers through program_route_external (intx.rs:49). Teardown on unbind masks the line, releases the interrupt remapping entry, frees the GSI owner and frees the slot (unwind.rs:38-50), and line_free refuses only reserved lines and lines that are currently bound (intx_line.rs:28-35). The same line can therefore be bound again at once, and each bind adds one proof entry that stays for the rest of the boot. No count or rate limit on the bind was found. MSI and MSI-X binds do not call audit_phys_alloc, so only INTx binds are affected. The kernel heap is 0x1000_0000 bytes (regions.rs:34). The audit log, by contrast, is capped (kernel:src/memory/proof/manager/audit.rs:26 trims it at 10000 entries).",
+  "impact": "Denial of service of the whole machine. The kernel heap shrinks by one map entry for every bind and unbind pair until a kernel allocation fails and reaches the out-of-memory handler (lib.rs:77-81); other kernel allocations are starved before that. No memory corruption and no disclosure was found. The vector rates availability impact as low because the cost per iteration and the number of iterations were not measured and the caller must already be a driver capsule with a device claim.",
+  "scenario": [
+    "A capsule that holds Driver and IRQ and has claimed a device with an unreserved INTx line calls MkIrqBind for that line.",
+    "The broker programs the route, and the route writer calls audit_phys_alloc, which inserts a new proof entry.",
+    "The capsule calls MkIrqUnbind, which frees the line and the slot but removes no proof entry.",
+    "The capsule repeats the two calls. The proofs map grows by one entry each time until kernel allocation fails."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "An initial read-only review of the proof manager and its callers found that create_proof inserts and nothing removes, and that the IOAPIC route writers call it on every route write. The review also found the audit log is capped while the proofs map is not.",
+      "An independent second review re-read the whole chain at the audited commit: the capability gate (mk_device.rs:28-31), the bind and line_free checks, the route writers, the teardown path, and every access to the proofs map in src/memory/proof (insert, get and len only). It tried to find a limit on repeated binds, a removal path, a different gate and an existing finding for the same bug, and found none. Another published finding covers unbounded thread creation, which has the same effect class but a different bug and a weaker adversary.",
+      "The second review could not settle the bytes per entry, the iterations per second, or whether running out of heap halts the machine or only fails the next allocation.",
+      "Not done: no capsule was built and no bind and unbind loop was run, and the proof statistics were not sampled.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Stop recording proofs for interrupt-route writes, or keep them in a bounded ring like the audit log, or remove the entry when the route is torn down. A regression test would loop bind and unbind on one INTx line and assert that the proof count stays bounded.",
+  "status": "open"
+}

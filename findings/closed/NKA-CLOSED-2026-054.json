@@ -1,0 +1,32 @@
+{
+  "id": "NKA-CLOSED-2026-054",
+  "title": "Single kept receive batch in the igb and igc drivers has only one batch caller at this commit",
+  "component": "igb and igc network driver capsules, OP_RX_BATCH",
+  "claim": "The igb and igc drivers keep one receive batch for the whole server loop, so a second caller's batch request with a different sequence number would take frames off the ring, overwrite the kept batch and make the first caller lose its unacknowledged frames.",
+  "location": "kernel:userland/capsule_driver_igb/src/server/handlers/rx_batch.rs:57-69; kernel:userland/capsule_driver_igc/src/server/handlers/rx_batch.rs:56-68",
+  "affected": {
+    "release": true,
+    "main": false,
+    "main_checked": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "why_not_a_finding": "The single slot is real (kernel:userland/capsule_driver_igb/src/server/handlers/rx_batch.rs:57-69), but the precondition, a second caller sending OP_RX_BATCH, does not hold. Only net.core and net.l2 are admitted to the cards (kernel:src/services/registry/held_cards.rs:23-33, gate in kernel:src/services/registry/held_gate.rs:31-40), and net.l2's card client defines only the MAC, transmit and receive-packet operations 3, 4 and 5 (kernel:userland/capsule_net_l2/src/nic_client/wire.rs:28-30), so net.core is the only batch caller.",
+  "routes_tried": [
+    "Does net.l2 send OP_RX_BATCH: no, its client has no operation 6.",
+    "Any other sender: refused by the kernel held list.",
+    "Process id reuse so a stale kept batch is replayed: pids come from a monotonic counter with an active-pid skip (kernel:src/process/core/table/pid.rs:23-41), and the new process would still have to own net.core. Not a practical route."
+  ],
+  "evidence": {
+    "checked_independently": true,
+    "steps": [
+      "The refuter read the cited code at the audited commit and traced the chain; nothing was built or run.",
+      "Residual not traced: whether net.l2 and net.core could be bound to the same card at once, in which case net.l2's single-frame receive would take frames from the ring net.core batches from. Both belong to the wired stack."
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "closed": "2026-12-03"
+  }
+}

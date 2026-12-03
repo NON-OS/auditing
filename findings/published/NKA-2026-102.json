@@ -1,0 +1,44 @@
+{
+  "id": "NKA-2026-102",
+  "title": "capsule_browser's WOFF 1.0 unwrapper has no total cap on inflated table bytes, so a few KB of overlapping table entries can exhaust the browser capsule's heap",
+  "component": "userland capsule_browser web fonts (WOFF 1.0 unwrap)",
+  "severity": "low",
+  "confidence": "supported",
+  "adversary": "A1",
+  "preconditions": [
+    "The person loads a page whose CSS @font-face names a font file the attacker serves",
+    "The font body does not start with wOF2 and is a WOFF 1.0 file with up to 64 table entries that share one small deflate stream"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:userland/capsule_browser/src/browser/fetch/land/land.rs:40-41; kernel:userland/capsule_browser/src/browser/fetch/constants.rs:17; kernel:userland/capsule_browser/src/browser/fonts/ingest.rs:23-27; kernel:userland/capsule_browser/src/browser/fonts/woff.rs:28-31,42,44-48,53,56-67; kernel:userland/inflate/src/tables.rs:21; kernel:userland/inflate/src/zlib.rs:27-29; kernel:userland/capsule_browser/src/browser/fonts/registry.rs:44; kernel:userland/capsule_browser/src/browser/fonts/woff2/decode.rs:25,47; kernel:userland/capsule_browser/src/main.rs:22,37; kernel:userland/libc/src/heap/zero_on_free.rs:67-70; kernel:userland/capsule_browser/Cargo.toml:41-42",
+  "cvss": "CVSS:4.0/AV:N/AC:H/AT:N/PR:N/UI:A/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N",
+  "description": "A landed font body goes to ingest_font (kernel:userland/capsule_browser/src/browser/fetch/land/land.rs:40-41), which sends any body not starting with \"wOF2\" to unwrap_woff (kernel:userland/capsule_browser/src/browser/fonts/ingest.rs:23-27). unwrap_woff accepts 1 to 64 tables (kernel:userland/capsule_browser/src/browser/fonts/woff.rs:28-31). For each entry the offset and lengths come from the file and are only range-checked against the body (kernel:userland/capsule_browser/src/browser/fonts/woff.rs:42); nothing forbids entries that share one range. When the compressed length is below the original length the table is inflated with nonos_inflate::zlib (kernel:userland/capsule_browser/src/browser/fonts/woff.rs:44-48), which caps one call at MAX_OUT = 4 MiB (kernel:userland/inflate/src/tables.rs:21; kernel:userland/inflate/src/zlib.rs:27-29); the original length only has to equal the inflated length, which the file states. Every inflated table is kept in a vector until all are done (kernel:userland/capsule_browser/src/browser/fonts/woff.rs:53) and then copied into the output (kernel:userland/capsule_browser/src/browser/fonts/woff.rs:56-67). No running total is checked, so 64 tables of about 4 MiB are live at once, plus the copy. The 2 MiB font size limit is applied only afterwards in install (kernel:userland/capsule_browser/src/browser/fonts/registry.rs:44), too late. The WOFF2 path by contrast caps its total at 8 MiB (kernel:userland/capsule_browser/src/browser/fonts/woff2/decode.rs:25,47). The response body cap is 4 MiB (kernel:userland/capsule_browser/src/browser/fetch/constants.rs:17), which bounds the input, not the output. The browser capsule binds a fixed 96 MiB heap at start (kernel:userland/capsule_browser/src/main.rs:22,37) and nothing in the capsule calls the heap grow function (grow is a separate explicit call, kernel:userland/libc/src/heap/grow.rs:40). The global allocator forwards to a locked heap and returns null when it cannot serve a request (kernel:userland/libc/src/heap/zero_on_free.rs:67-70), which leads to the allocation-error path, and the crate builds with panic = abort (kernel:userland/capsule_browser/Cargo.toml:41-42,48-49), so the capsule ends.",
+  "impact": "A font file of a few KB makes the browser capsule request several times its 96 MiB heap and abort at around the 20th to 24th table. The effect is availability of the one browser capsule. No memory corruption and no cross-capsule effect were found. The peak was computed from the code, not measured.",
+  "scenario": [
+    "A page's CSS names an attacker-served font with a WOFF 1.0 header that declares 64 tables, all pointing at one deflate stream of about 4 MiB of zeros (a few KB compressed).",
+    "The browser fetches it and unwrap_woff inflates the stream once per table and keeps every copy.",
+    "The heap runs out and the capsule aborts before the 2 MiB size check runs."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "A sweep pass read the WOFF 1.0 unwrapper, the inflate cap and the font size check and found no aggregate cap.",
+      "An independent refutation pass read the chain from fetch to unwrap, checked the per-table cap, the range checks, the table count cap and the body cap, looked for heap growth or graceful out-of-memory handling and found none, and compared the WOFF2 path, which does have a total cap.",
+      "Neither pass built or ran anything; no reproduction was attempted.",
+      "Not checked: whether the capsule is restarted after the abort.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Keep a running total of inflated bytes in unwrap_woff and return None once it passes the 2 MiB font limit (or the WOFF2 cap of 8 MiB), and reject table entries whose source ranges overlap. Add a test with 64 overlapping entries that checks the unwrap is refused.",
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

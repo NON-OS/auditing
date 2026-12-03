@@ -1,0 +1,35 @@
+{
+  "id": "NKA-CLOSED-2026-237",
+  "title": "Package install can place the capsule's own fast route and cache budget setting files",
+  "component": "Linux compatibility capsule package installer (capsule_linux)",
+  "claim": "The list of reserved paths a package may not write omits two setting files the install code reads from the same store, so a package can write them.",
+  "location": "kernel:userland/capsule_linux/src/linux/install/member/name.rs:29-30; kernel:userland/capsule_linux/src/linux/install/image/route_pick.rs:26-31; kernel:userland/capsule_linux/src/linux/install/image/prune.rs:64-72",
+  "affected": {
+    "release": true,
+    "main": false,
+    "main_checked": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "why_not_a_finding": "The observation is true at the commit: the reserved list has three entries (name.rs:29-30) and the two other setting files are read from the same store the package writes. It has no security effect in any committed build. The fast route is used only when the feature is compiled in (route_pick.rs:26-31), the feature is declared empty and no build line enables it, and a host test asserts that (kernel:userland/capsule_linux_proofs/src/tests/calls/guest_route_tests/by_name.rs:88-97). The cache budget is clamped between 256 MiB and 64 GiB and only drops cache entries (prune.rs:64-72). The writer is a package already authenticated by a signed index, signed database or market pin, which already places programs the guest runs. Adding the two paths to the reserved list is a hardening fix worth making before a build enables the fast route.",
+  "routes_tried": [
+    "Checked that the list is incomplete: yes.",
+    "Checked that the writer and reader use the same store: yes.",
+    "Checked whether the guest can already write there: no, only installs write the shared tree.",
+    "Checked the fast route effect: compiled out in every committed build.",
+    "Checked the cache budget effect: bounded availability change.",
+    "Checked the published findings for a duplicate: none."
+  ],
+  "evidence": {
+    "checked_independently": true,
+    "steps": [
+      "Code reading at the recorded commit by a separate refuter, who re-read every cited line from a detached read only checkout.",
+      "Nothing was built or run, no boot and no measurement, so the case rests on reading the code."
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "closed": "2026-12-03"
+  }
+}

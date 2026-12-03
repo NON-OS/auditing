@@ -1,0 +1,45 @@
+{
+  "id": "NKA-2026-080",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "severity": "low",
+  "confidence": "supported",
+  "title": "aarch64 try_resume_kernel stores Running over a process a concurrent kill has just made a zombie, so the killed process keeps running",
+  "component": "aarch64 context switch (kernel_resume)",
+  "adversary": "A1",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:L/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N",
+  "preconditions": [
+    "aarch64 SMP image",
+    "A capsule that can kill another process: the parent of the victim (no capability needed) or a holder of ProcessControl",
+    "A kill that lands between the scheduler's liveness check and the resume store; the attacker does not control the timing, and can only widen the exposure by making the victim yield often"
+  ],
+  "location": "kernel:src/arch/aarch64/context/switch/kernel_resume.rs:35-47; kernel:src/arch/aarch64/context/switch/kernel_resume.rs:60; kernel:src/process/core/entered.rs:30-54; kernel:src/process/scheduler/selection/switching.rs:31-45; kernel:src/process/exit/teardown.rs:26-69",
+  "description": "try_resume_kernel removes the victim's saved kernel context (kernel_resume.rs:35), then writes pcb.state with plain stores: Terminated(-1) at kernel_resume.rs:39 and :43, and Running at :47, and restores the context at :60. None of these stores tests whether the state is already Zombie or Terminated. The other entry paths use mark_running and mark_failed, which go through live_to under the state lock and never overwrite a dead state (entered.rs:30-54; the comment at entered.rs:41-42 names the kill's own exit code as the reason). The scheduler checks is_dead and then calls switch_to_user_pcb with no lock held across the two (switching.rs:31-45). A kill on another CPU that runs teardown in that window sets Zombie (teardown.rs:47) and removes the process from the run queue (teardown.rs:69); the plain store at kernel_resume.rs:47 then turns Zombie back into Running, so later liveness checks read a live process. The Terminated(-1) stores at :39 and :43 also overwrite the kill's own exit code, so the parent's wait sees -1.",
+  "impact": "A process that was killed keeps running with its capabilities, and its devices stay held, until its next switch away from the CPU, which bounds the effect to about one scheduling interval. The parent can also see a wrong exit code. No memory corruption was found: the kernel stack release waits for the CPU that holds the process. This is a containment delay with no privilege gain.",
+  "scenario": [
+    "A victim process on an aarch64 SMP image is switched away inside the kernel, for example in a yield, and its kernel context is saved.",
+    "CPU 1 picks the victim: the liveness check passes and switch_to_user_pcb reaches try_resume_kernel.",
+    "CPU 2 runs the kill and sets the victim to Zombie.",
+    "CPU 1 executes the store at kernel_resume.rs:47 and restores the victim's kernel context; the zombie is Running again and no later check sees it dead."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "A first read of the code found the chain: the three plain stores in kernel_resume.rs against the kill-aware stores in the sibling entry paths, and the L77c comment in entered.rs. It did not read the scheduler's pick path.",
+      "An independent check read the pick path (switching.rs, teardown.rs, the kernel stack deferral and the run queue removal) and found no lock, no liveness test after the store and no refusal in kill for a process being switched in. It found that the kernel stack top is zero after teardown, so the next re-entry stores Terminated(-1) and does not restore, which bounds the effect. It did not trace whether the run queue re-admits the victim.",
+      "Nothing was built or run. No aarch64 image, no QEMU run.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Replace the store at kernel_resume.rs:47 with a call to mark_running and return when it reports a dead process, placed before swap_address_space as first_entry.rs does, and replace the stores at :39 and :43 with mark_failed. Drop or re-insert the removed saved context consistently on the refusal path. Test with a two CPU aarch64 QEMU run: a parent spawns a child that yields in a loop and kills it repeatedly; after kill returns, check whether the child is ever seen Running or makes another syscall.",
+  "status": "open"
+}

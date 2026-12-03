@@ -1,0 +1,41 @@
+{
+  "id": "NKA-2026-163",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-11-23",
+    "published": "2026-12-03"
+  },
+  "severity": "informational",
+  "cvss": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N",
+  "title": "Unconditional serial logging on page faults and on every munmap makes these paths 100 to 7000 times slower, and munmap logs even when nothing was mapped",
+  "component": "serial logging on user-triggerable paths",
+  "confidence": "supported",
+  "adversary": "A1",
+  "preconditions": [
+    "A capsule that can fault pages or call MkMunmap (the Memory capability)"
+  ],
+  "location": "kernel:src/arch/x86_64/diag/dump_trap.rs:36-51; kernel:src/interrupts/handlers/exceptions/page_fault.rs:34-44; kernel:src/memory/paging/manager/faults/handler.rs:61-66; kernel:src/syscall/microkernel/memory/accounting/record_munmap.rs:23-45; kernel:src/syscall/microkernel/memory/munmap.rs:50-54; kernel:src/memory/paging/manager/faults/demand_cap.rs:27; kernel:src/sys/serial/print.rs:36-42",
+  "description": "Every user page fault calls dump_trap, which writes a line and for user mode a page walk (page_fault.rs:34, dump_trap.rs:36-51), then logs the fault again (page_fault.rs:42-44), and a demand fill logs a line (handler.rs:61-66). Every MkMunmap that passes its argument checks calls record_munmap (munmap.rs:50-54), which prints a [MUNMAP] line each time, whether or not a page was mapped (record_munmap.rs:37-45). Serial lines take a global lock (print.rs:36-42). Demand faults are limited to 4096 pages per process (demand_cap.rs:27); munmap has no limit. record_munmap also subtracts the length from the accounting counters without checking that anything was unmapped (record_munmap.rs:23-33).",
+  "impact": "The first session measured on KVM, with serial going to a file, a first-touch fault at a median of 25.6 million cycles (6.9 ms) and a 4 KiB mmap plus munmap at 9.16 million cycles (2.5 ms). A physical serial port would be slower, and the effect on other capsules through the global serial lock was not measured. These timings were not rerun by the second session, which confirmed the code paths by reading.",
+  "scenario": [
+    "A capsule with the Memory capability calls MkMunmap on an unmapped 4 KiB range in a loop.",
+    "Each call prints a line while holding the serial lock."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "First session: timings on a development build under KVM as stated above.",
+      "Second session: read the code paths at the audited commit and found no configuration switch that turns the logging off; it did not rerun the timings.",
+      "Not done: the effect on another capsule, the cost on a real serial port, and whether any decision reads the accounting counters that record_munmap lowers.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Rate-limit or compile out the per-fault and per-munmap lines in release images, log munmap only when pages were unmapped, and subtract from the accounting only what was unmapped.",
+  "status": "open"
+}

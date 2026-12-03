@@ -1,0 +1,33 @@
+{
+  "id": "NKA-CLOSED-2026-101",
+  "title": "Loader cryptographic self-checks compare a function with itself while the refusal text says a known input is tested",
+  "component": "bootloader crypto self-check",
+  "claim": "The BLAKE3 health check hashes one probe twice and compares the results, and the Ed25519 check only parses the compiled-in public key. The refusal screen says each primitive gave a wrong answer on a known input, which no code computes.",
+  "location": "kernel:nonos-bootloader/src/security/crypto.rs:25-39; kernel:nonos-bootloader/src/display/boot/refusal/policy.rs:34-35",
+  "affected": {
+    "release": true,
+    "main": false,
+    "main_checked": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "why_not_a_finding": "The observation is true at the commit (kernel:nonos-bootloader/src/security/crypto.rs:27-29 hashes the same probe twice; :35-36 only parses the key). It has no security effect because the real hash and signature checks on the kernel image still run against the embedded release key, and a wrong but deterministic implementation would make them fail, not pass. The case the self-check would catch is a hardware fault or miscompile, not a modelled attacker, and the claims register makes no known-answer claim. It is a robustness and wording note worth fixing: compare against a published test vector or change the refusal text.",
+  "routes_tried": [
+    "Looked for a known-answer test elsewhere in the loader: none found, and there are no unit tests in the loader source.",
+    "Asked whether the weak check lets a bad image boot: no route found, since the kernel check against the release key fails closed.",
+    "Checked the claims register for a statement that the loader self-tests with known answers: none.",
+    "Checked the published findings for a duplicate: none matches."
+  ],
+  "evidence": {
+    "checked_independently": true,
+    "steps": [
+      "A separate refuter read the cited code at the release commit and compared it with the candidate's claim.",
+      "Check was code reading and text search at the commit only; nothing was built, run or booted."
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "closed": "2026-12-03"
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "id": "NKA-CLOSED-2026-214",
+  "title": "CDC ACM serial driver close does not cancel a break held with 0xFFFF",
+  "component": "USB serial driver capsule (userland/capsule_driver_cdc_acm)",
+  "claim": "The break operation accepts any 16 bit duration, and a value of 0xFFFF holds the break until a break of 0 is sent. Close and open do not send a break of 0, so the next holder of the serial line would inherit a held break.",
+  "location": "kernel:userland/capsule_driver_cdc_acm/src/session.rs:28-49",
+  "affected": {
+    "release": true,
+    "main": false,
+    "main_checked": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "why_not_a_finding": "The observation is true at the commit: close only drops DTR and RTS, clears the receive buffer and releases the owner, and open resets state and raises DTR and RTS without a break of 0 (session.rs:28-49). It has no cross-party effect because the kernel holds this driver's endpoint to the terminal app only (kernel:src/services/registry/held_table.rs:53, enforced by the endpoint gate in kernel:src/services/registry/held_gate.rs:31-40), so the next holder is the same principal. The only result is a line state left behind for the user's own serial line. Sending a break of 0 in close and open would be a worthwhile robustness fix.",
+  "routes_tried": [
+    "Checked whether an arbitrary capsule can open the endpoint: no, it is held to the terminal app by name, port and pid checks.",
+    "Checked whether another principal can become the terminal app: the name is a system name tied to a registered pid, so no route was found.",
+    "Device behaviour of 0xFFFF was not testable by reading and does not matter once the first route holds.",
+    "Checked a holder reaped without close: it leaves the same state and the same principal."
+  ],
+  "evidence": {
+    "checked_independently": true,
+    "steps": [
+      "Check was code reading at the commit by a separate reader; every cited line was re-read in a read-only detached checkout.",
+      "Nothing was built or run, no boot, no emulator, no test."
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "closed": "2026-12-03"
+  }
+}

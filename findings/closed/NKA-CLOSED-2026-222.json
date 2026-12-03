@@ -1,0 +1,33 @@
+{
+  "id": "NKA-CLOSED-2026-222",
+  "title": "SPI HID driver is not on the kernel's caller list for the acpi endpoint",
+  "component": "SPI HID driver capsule and service registry",
+  "claim": "The SPI HID driver needs the acpi service's serial-bus lookup at setup, but the kernel's list of callers admitted to the acpi endpoint does not include it, so the call may be refused.",
+  "location": "kernel:src/services/registry/held_table.rs:60",
+  "affected": {
+    "release": true,
+    "main": false,
+    "main_checked": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "why_not_a_finding": "The observation is true at the commit: the acpi endpoint is held to power, desktop_shell and three other names, not the SPI HID driver (held_table.rs:60), while the acpi capsule's own policy admits it (kernel:userland/capsule_acpi/src/server/policy.rs:28,45) and the driver calls it in setup (kernel:userland/capsule_driver_spi_hid/src/acpi/call.rs:27-57). It has no security effect because the mismatch makes the kernel stricter than the capsule, so nothing extra is admitted and the request fails closed. The only result is that HID over SPI cannot find its device on such hardware, a functional defect from the project's own allow-list mismatch. Adding the driver to the acpi entry and a test that the two lists agree would be a worthwhile fix.",
+  "routes_tried": [
+    "Checked a send path that skips the list: sends by port and by pid both go through the endpoint gate and are refused.",
+    "Checked whether any run-time hold adds the driver to the list: the table is constant and no code adds names.",
+    "Checked the project tests: none assert that this driver reaches acpi.",
+    "Boot on SPI HID hardware was not done, so the refusal was not seen in a log."
+  ],
+  "evidence": {
+    "checked_independently": true,
+    "steps": [
+      "Check was code reading at the commit by a separate reader; every cited line was re-read in a read-only detached checkout.",
+      "Nothing was built or run, no boot, no emulator, no test."
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "closed": "2026-12-03"
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "id": "NKA-2026-126",
+  "title": "net.anon OP_CIRCUIT_PATH returns the guard, middle and exit addresses of any open circuit to any caller, against the capsule own stated policy",
+  "component": "userland capsule_net_anon (server circuit_path)",
+  "severity": "low",
+  "confidence": "supported",
+  "adversary": "A1",
+  "preconditions": [
+    "A capsule that holds IPC and the Network capability, which the kernel requires to message net.anon",
+    "Not reproduced"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:userland/capsule_net_anon/src/server/dispatch.rs:52; kernel:userland/capsule_net_anon/src/server/handlers/path.rs:30-51; kernel:userland/capsule_net_anon/src/server/report/build.rs:27-30; kernel:userland/capsule_net_anon/src/circuit/create.rs:48-51; kernel:userland/capsule_net_anon/src/manager/circuit_tick.rs:52-60; kernel:userland/capsule_net_anon/src/protocol/limits.rs:32",
+  "cvss": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "description": "dispatch passes the request to circuit_path without the sender (dispatch.rs:52). circuit_path looks up any circuit by id and, if it is Open, writes the IPv4 address and ORPort of every relay on its path into the reply (path.rs:30-52). Path entry 0 is the guard (circuit_tick.rs:52-60). There is no owner or capability test. The status report code says local callers must not learn which guard this machine uses (report/build.rs:27-30), so the operation contradicts that stated policy. Identity keys are not returned. Ids are sequential and at most 3 general circuits exist (create.rs:48-52; limits.rs:32), so a few probes find every open circuit.",
+  "impact": "A local capsule learns the long-lived guard address and the exit used by other local callers and by the SOCKS front. That is a stable fingerprint for an adversary who can watch or attack the guard, and it helps correlation. The caller already holds Network, so it can learn the machine address directly. No integrity effect.",
+  "scenario": [
+    "The capsule sends OP_CIRCUIT_PATH with id 0x80000001, then 0x80000002 and so on.",
+    "Each open circuit answers with a hop count and six bytes per hop.",
+    "The capsule passes the guard address on through some channel it holds."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "The sweep read the handler and the report code that states the intent.",
+      "An independent review confirmed the sender is not passed, that no check exists, that the guard is path entry 0, and that the reply buffer bound holds (five bytes plus six per hop). It noted that the leak is addresses only.",
+      "No boot was done.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Pass the sender into circuit_path and answer only for circuits that carry a stream owned by the caller, or return the hop count only, keeping the guard out of reach as report/build.rs intends.",
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

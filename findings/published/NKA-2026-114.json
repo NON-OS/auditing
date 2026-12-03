@@ -1,0 +1,45 @@
+{
+  "id": "NKA-2026-114",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "severity": "low",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:N/VC:L/VI:N/VA:L/SC:N/SI:N/SA:N",
+  "title": "xHCI owner table that is full records no owner for a pipe configured on an unshared slot, so a later claimant can use the pipe",
+  "component": "capsule_driver_xhci slot and pipe owners",
+  "confidence": "supported",
+  "adversary": "A1",
+  "preconditions": [
+    "A compromised platform USB class or Bluetooth driver, one of the fifteen drivers the kernel lets message the xHCI driver",
+    "The owner table is full (128 entries) when a victim driver configures its pipes, for example at hotplug or after a driver restart",
+    "Not tested on a running build"
+  ],
+  "location": "kernel:userland/capsule_driver_xhci/src/slots/owners.rs:38-55; kernel:userland/capsule_driver_xhci/src/slots/gate.rs:42-49; kernel:userland/capsule_driver_xhci/src/slots/claims.rs:43-55; kernel:userland/capsule_driver_xhci/src/server/mux_claims.rs:36-43,69; kernel:userland/capsule_driver_xhci/src/server/mux_police.rs:31-37; kernel:userland/capsule_driver_xhci/src/server/mux_sweep.rs:48-55; kernel:userland/capsule_driver_xhci/src/server/mux_at.rs:24-31; kernel:userland/capsule_driver_xhci/src/server/sender_holds.rs:25-29; kernel:userland/capsule_driver_xhci/src/server/handlers/interrupt_in.rs:22-46; kernel:src/services/registry/held_lists.rs:55-71; kernel:userland/capsule_driver_usb_hid/src/orchestrator/enumerate/classify.rs:60-65",
+  "description": "Owners::admit pushes an owner entry for a configure on a slot, but when the table already holds 128 entries and the slot is not shared it returns Ok without recording anything (owners.rs:49). A later transfer on that pipe finds no owner and passes (owners.rs:44-45). Entries are pushed at the gate, before the controller runs, and are not rolled back on failure (mux_police.rs:31-32, owners.rs:50-52), so a client can fill the table with configure requests for slot ids nobody enabled: about 36 pipe ids per slot id, so four slot ids reach 128. On one controller the sweep clears entries on unallocated ids about once a second (mux_sweep.rs:48-55, mux_at.rs:24-27), so the fill has to be repeated; with several controllers it persists (mux_at.rs:28-31). The USB HID driver configures each interrupt endpoint before it claims the interface (classify.rs:60-65), which is the unshared case the gate comment says is protected (gate.rs:44-46). The claim then makes the slot shared. On a shared slot a claim passes the gate for any sender (gate.rs:43,49) and checks only the slot, the port and that the interface is not yet claimed, not that the interface exists (claims.rs:43-55), so the attacker claims an unused interface number. Its transfers then pass on the unowned pipe, and an interrupt-in poll returns the victim's reports to it (interrupt_in.rs:22-46). The mirror case, when the victim claims first, is a denial of service: configure on a shared slot gets E_BUSY while the table is full (owners.rs:48).",
+  "impact": "Data-pipe access to a device another class driver configured, including interrupt-in reports such as typed input, for a compromised platform driver on a slot that becomes shared. The attacker races the victim driver for reports. No memory corruption. The same party already has control access on a shared slot (owners.rs:43). Whether a security key or card reader driver can be reached this way was not established.",
+  "scenario": [
+    "A compromised listed driver fills the owner table to 128 entries with configure requests on slot ids nobody enabled.",
+    "A victim driver configures its interrupt pipes on an unshared slot and gets Ok with no owner recorded.",
+    "The victim claims the interface, which makes the slot shared, and the attacker claims an unused interface number on the same slot.",
+    "The attacker polls interrupt-in on the unowned pipe and races the victim for its reports."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "An independent check read the cited code at the audited commit; it was code reading and nothing was run.",
+      "The cited lines were read again at the commit when this record was written, and they agree with the description.",
+      "Related observation, not verified: owner entries pushed for slot ids nobody enabled are not cleared when a slot is enabled (kernel:userland/capsule_driver_xhci/src/server/mux_enable.rs:25-33), which may let an attacker own a pipe in advance without filling the table.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Return E_BUSY when the table is full for unshared slots as well as shared ones. Record a pipe owner only after the controller accepts the configure and only for a slot id the sender holds as enabled, and clear a slot's owners when it is enabled.",
+  "status": "open"
+}

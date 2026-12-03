@@ -1,0 +1,43 @@
+{
+  "id": "NKA-2026-123",
+  "title": "The net.anon directory body has no size cap and its 30 s deadline is not checked while bytes keep arriving, so a hostile directory peer can exhaust the capsule heap or stall bootstrap",
+  "component": "userland capsule_net_anon (dir_job reading, body_step)",
+  "severity": "low",
+  "confidence": "supported",
+  "adversary": "A2",
+  "preconditions": [
+    "A network party on the cleartext HTTP path to a directory authority, or the operator of one of the fixed authorities",
+    "Not reproduced; the abort path on allocation failure was not traced"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:userland/capsule_net_anon/src/manager/dir_job/reading.rs:28-60; kernel:userland/capsule_net_anon/src/manager/body_step.rs:38-50; kernel:userland/capsule_net_anon/src/manager/dir_job/sending.rs:40; kernel:userland/capsule_net_anon/src/manager/dir_job/job.rs:31; kernel:userland/capsule_net_anon/src/manager/dir_job/turn.rs:40-46; kernel:userland/libc/src/heap/init.rs:22-26; kernel:userland/capsule_net_anon/src/main.rs:53",
+  "cvss": "CVSS:4.0/AV:N/AC:H/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N",
+  "description": "The job sets a 30 s deadline when the request is sent (sending.rs:40; job.rs:31). reading() takes up to 8 reads of 16 KiB per turn and calls step() (reading.rs:28-60). step() returns Keep for any read above zero before it looks at the deadline (body_step.rs:38-50), and Keep appends to Job.raw with no length test (reading.rs:50-57). The inflate stage has its own output cap, but it runs only after the whole raw body is held. The capsule calls heap_init only (main.rs:53), so it has the 16 MiB default heap (heap/init.rs:22-26). One job runs at a time and the same job is kept until it is not pending (turn.rs:40-46).",
+  "impact": "Denial of service of net.anon: an endless 200 body grows Job.raw until the 16 MiB heap is exhausted, and the capsule then aborts (panic = abort); a trickle of one byte per turn keeps the fetch busy forever without memory pressure, so directory bootstrap never advances. Consensus and certificates are still signature checked afterwards, so no integrity effect was found here.",
+  "scenario": [
+    "net.anon starts a directory fetch from an authority over plain HTTP.",
+    "The peer answers 200 and streams data without end, or one byte at a time.",
+    "Job.raw grows past the heap, or the 30 s deadline never fires, so the fetch never finishes."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "The sweep read the read loop and step function and the inflate cap.",
+      "An independent review confirmed the order of the checks in step(), searched for a size cap on raw and for a deadline check in poll, turn and dir_tick, and found only an unrelated cap in the onion descriptor path. It checked that no grow call exists in net.anon, so the heap stays at 16 MiB. The allocation failure path was not traced.",
+      "No boot or fake DirPort was run.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Cap Job.raw at a few MiB above the consensus size and fail the fetch when exceeded. Check the deadline in step() before returning Keep so a trickling peer is cut at READ_MS.",
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

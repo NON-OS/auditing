@@ -1,0 +1,33 @@
+{
+  "id": "NKA-CLOSED-2026-246",
+  "title": "Unsigned fetched Nym node list is admitted and its time-based epoch is compared with later directories",
+  "component": "Nym mixnet capsule, topology",
+  "claim": "A node list fetched over the network is admitted with no signature, and its epoch, taken from the wall clock, makes later signed directories refuse as stale.",
+  "location": "kernel:userland/capsule_net_nym/src/topology/admissible.rs:41-46",
+  "affected": {
+    "release": true,
+    "main_checked": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "why_not_a_finding": "Two parts. First, an unsigned fetched list is admitted (admissible.rs:41-46), and the code comment at admissible.rs:35-40 is wrong against a hostile list that names attacker-run hops together with their keys, because the hop keys come from the same list. Only the party that answers the directory request can do this, after the TLS chain is checked against the configured host before the request (kernel:userland/capsule_net_nym/src/directory_sync/fetch_at.rs:51-57 and roles.rs:35-43). That party is the directory authority the design trusts, so it is the trust root, not a bypass. Second, the stale refusal of a signed directory (kernel:userland/capsule_net_nym/src/topology/store.rs:40-42) never meets a signed directory at this commit, because installing one needs the admin check (kernel:userland/capsule_net_nym/src/server/handlers/set_topology.rs:25 and sync_directory.rs:28), which resolves to a service name that no capsule is spawned under and that the registry refuses (kernel:userland/capsule_net_nym/src/server/authz.rs:23-39, kernel:userland/kernel_proofs/src/registry_names/form_tests.rs:40). The remaining clock-skew route would at most turn a transient skew into a mixnet outage for one boot, for a party that can already drop mixnet traffic, and was not traced end to end. Worth fixing: correct the comment, and do not use the wall clock as the epoch.",
+  "routes_tried": [
+    "Followed the fetched list to its only source and found it is fetched over TLS from the configured directory host.",
+    "Followed every caller of the signed install path and found each is behind the admin check, which no capsule can satisfy at this commit.",
+    "Read the replacement rule that prefers the fetched list over the image list and found it is by design (kernel:userland/capsule_net_nym/src/topology/fetched.rs:29-34).",
+    "Traced a clock-skew route through the time offset and the SNTP client. Not completed end to end. The added effect over an on-path party dropping traffic is small.",
+    "Checked the list of published findings for the same issue. None matches."
+  ],
+  "evidence": {
+    "checked_independently": true,
+    "steps": [
+      "A second reviewer re-read the cited code at the release commit in a read-only checkout and compared it with the candidate's claim.",
+      "The check was code reading only. Nothing was built, run or disassembled."
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "closed": "2026-12-03"
+  }
+}

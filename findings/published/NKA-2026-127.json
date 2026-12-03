@@ -1,0 +1,45 @@
+{
+  "id": "NKA-2026-127",
+  "title": "net.udp OP_BIND accepts a port another capsule already holds, so one capsule can read or starve the datagrams of a fixed-port service such as the NTP client",
+  "component": "userland capsule_net_core (udp bind, udp_ports)",
+  "severity": "low",
+  "confidence": "supported",
+  "adversary": "A1",
+  "preconditions": [
+    "A capsule that holds IPC and the Network capability, which the kernel requires for net.udp",
+    "A victim that binds a predictable UDP port; the NTP client uses 50123",
+    "Whether the NTP client is spawned in a given image was not checked",
+    "Not reproduced"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:userland/capsule_net_core/src/server/handlers/udp/bind.rs:34-43; kernel:userland/capsule_net_core/src/server/handlers/udp/bind.rs:60-80; kernel:userland/capsule_net_core/src/udp_ports/table.rs:42-68; kernel:userland/capsule_net_core/src/udp_ports.rs:26-28; kernel:userland/capsule_net_core/src/server/handlers/tcp/listen.rs:79-83; kernel:userland/capsule_net_ntp/src/state.rs:19; kernel:userland/capsule_net_ntp/src/setup.rs:37; kernel:src/services/registry/policy.rs:26-38",
+  "cvss": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:L/VI:N/VA:L/SC:N/SI:N/SA:N",
+  "description": "bind_socket creates a smoltcp UDP socket, calls bind(port) and adds it to the socket set (bind.rs:60-80). In smoltcp 0.11.0 bind() looks only at the socket itself, so it does not see other sockets. udp_ports::insert checks the per-owner quota and a free slot and never compares the port with other owners (table.rs:42-55), and the table is keyed by owner and port (table.rs:57-68), so both owners keep a working entry. TCP listen refuses a held port with E_PORT_IN_USE (tcp/listen.rs:79-83); UDP has no equivalent. smoltcp hands an inbound datagram to the first accepting UDP socket in set order. Set order is slot order, not bind order, because freed slots are reused, so an attacker that binds after the victim can still win when it lands in a lower free slot. net.ntp binds fixed port 50123 (ntp/state.rs:19; setup.rs:37).",
+  "impact": "The attacker can read inbound datagrams for a port another capsule bound, starve that capsule, and use the port as a source for outbound datagrams. It cannot forge inbound datagrams this way. net.dns uses a random port in 49152-65535 and an attacker holds at most 8 ports, so a guess is improbable. DHCP replies are handled before UDP sockets and are not affected. No kernel memory effect.",
+  "scenario": [
+    "The attacker capsule sends NUDP OP_BIND for port 50123.",
+    "The NTP client binds the same port and gets E_OK.",
+    "Datagrams for 50123 go to the attacker socket, which reads them with OP_RECV; the NTP client receive never returns data."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "The sweep read the bind handler and the port table and the smoltcp bind and delivery code.",
+      "An independent review corrected the claim: delivery follows slot order, not bind order, so being first in time is not required. It confirmed the absence of any cross-owner check, the absence of a reserved port rule, and that the NTP client binds a fixed port. It also looked at the DHCP and DNS sockets and found them not affected in practice.",
+      "No boot or two-capsule test was run.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "In bind_socket refuse a port any other owner already holds, with a new port-in-use code as TCP listen has, and reserve the fixed ports of system services, such as 50123 for the NTP client and ports below 1024, for their own pids.",
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

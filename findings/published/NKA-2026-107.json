@@ -1,0 +1,44 @@
+{
+  "id": "NKA-2026-107",
+  "title": "The desktop shell's notification handler accepts any sender and shows its text, at any level, as shell chrome that can sit in the trusted band above permission prompts",
+  "component": "userland capsule_desktop_shell (OP_NOTIFY, OP_TRAY_REGISTER)",
+  "severity": "low",
+  "confidence": "supported",
+  "adversary": "A1",
+  "preconditions": [
+    "Code execution in any capsule that holds the Ipc capability (desktop_shell is not on the held list and needs no added capability)",
+    "For the spoofing to mislead, the person must be looking at the screen, for example while a permission prompt is up"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:src/services/registry/held_table.rs:30-66; kernel:src/services/registry/policy.rs:49-57; kernel:userland/capsule_desktop_shell/src/server/dispatch.rs:30-39; kernel:userland/capsule_desktop_shell/src/server/handlers/notify.rs:23-56; kernel:userland/capsule_desktop_shell/src/protocol/limits.rs:21; kernel:userland/capsule_desktop_shell/src/state/indicators/notify_gate.rs:37-39; kernel:userland/capsule_desktop_shell/src/state/toasts/push.rs:39-55; kernel:userland/capsule_desktop_shell/src/state/toasts/queue.rs:22; kernel:userland/capsule_desktop_shell/src/render/chrome.rs:32-36,61-68; kernel:userland/capsule_desktop_shell/src/render/toasts/layer.rs:61-66; kernel:userland/capsule_desktop_shell/src/state/trusted_rule.rs:27-34; kernel:userland/capsule_desktop_shell/src/render/toasts/place.rs:27-33; kernel:userland/capsule_desktop_shell/src/state/tray/entry.rs:19-22; kernel:userland/capsule_desktop_shell/src/state/tray/table.rs:37-50",
+  "cvss": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:P/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N",
+  "description": "The shell's route() passes OP_NOTIFY and OP_TRAY_REGISTER straight to their handlers after the settings relay (kernel:userland/capsule_desktop_shell/src/server/dispatch.rs:30-39). desktop_shell is not on the held table (kernel:src/services/registry/held_table.rs:30-66) and the policy adds no capability for it (kernel:src/services/registry/policy.rs:49-57), so any capsule with Ipc can send to it. The notify handler checks the length, the level and the body length only, never the sender (kernel:userland/capsule_desktop_shell/src/server/handlers/notify.rs:23-43). Text of up to 128 bytes (kernel:userland/capsule_desktop_shell/src/protocol/limits.rs:21) is pushed as a toast with no attribution of the sending process (kernel:userland/capsule_desktop_shell/src/server/handlers/notify.rs:50). The notification setting drops only the Info level (kernel:userland/capsule_desktop_shell/src/state/indicators/notify_gate.rs:37-39), so Warn and Error always show. A toast identical to one on screen is dropped, otherwise the oldest of 3 rotates out (kernel:userland/capsule_desktop_shell/src/state/toasts/push.rs:39-55; kernel:userland/capsule_desktop_shell/src/state/toasts/queue.rs:22), so a sender that varies the text pushes real toasts out. Toasts are painted after the consent, package consent, live and delete prompts (kernel:userland/capsule_desktop_shell/src/render/chrome.rs:61-66), and while a prompt is up the chrome sits in the compositor's trusted band (kernel:userland/capsule_desktop_shell/src/state/trusted_rule.rs:27-34). The code's comment says the confirmation is the system's and the apps' words are not (kernel:userland/capsule_desktop_shell/src/render/chrome.rs:67), and puts only power-off, the input menu, the attention screen and the passphrase prompt above the toasts. OP_TRAY_REGISTER is open in the same way, but a per-owner quota of 16 of 32 slots (kernel:userland/capsule_desktop_shell/src/state/tray/entry.rs:19-22; kernel:userland/capsule_desktop_shell/src/state/tray/table.rs:37-50) stops a single process; filling the tray needs two live sender pids, and the effect is cosmetic.",
+  "impact": "A capsule with Ipc can show attacker-chosen text in the shell's own chrome, at Error level with the level sound, without saying which app sent it, and while a permission prompt is up the text sits in the trusted band above the prompt layers. This is a spoofing aid for the trusted path; there is no input field, no data read back and no privilege gain. Toasts sit at the bottom right above the dock and last 2.5 seconds (kernel:userland/capsule_desktop_shell/src/render/toasts/place.rs:27-33), and whether a toast overlaps a consent modal's text or buttons, or takes a click meant for a prompt button, was not checked; if they overlap the severity should be reviewed. The tray part is informational.",
+  "scenario": [
+    "A capsule with Ipc looks up the desktop shell and sends OP_NOTIFY with level Error and a 128-byte text such as a request for the person to act.",
+    "The handler checks only lengths and level and pushes the toast; the toast is drawn after the prompt layers and, during a prompt, in the trusted band.",
+    "Repeating with varied text keeps the toast up and rotates real toasts out."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "A sweep pass read the notify and tray handlers and the dispatcher and found no sender check.",
+      "An independent refutation pass confirmed the route has no gate beyond Ipc, that the notification setting filters only Info, and looked at rate limits (128 bytes, 3 slots, 2.5 second life, duplicate drop), which bound the flood but not the spoof. It found the lock screen hides toasts (kernel:userland/capsule_desktop_shell/src/render/chrome.rs:32-36) and the per-owner tray quota, which narrows the tray part to informational.",
+      "Neither pass built or ran anything; no reproduction was attempted.",
+      "Not checked: overlap of toasts and consent modals at supported resolutions, whether a toast's press claim (kernel:userland/capsule_desktop_shell/src/render/toasts/layer.rs:54-55) can take a click meant for a prompt button, and whether a thread's sends carry the thread's pid for the tray quota.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Paint toasts below every prompt layer, or hide them while the chrome is in the trusted band, and prefix each third-party toast with the sending app's name from its kernel-stamped pid. Optionally restrict Warn and Error levels to platform capsules. Add a test that a toast cannot be drawn over an active prompt.",
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

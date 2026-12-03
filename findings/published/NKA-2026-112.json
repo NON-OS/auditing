@@ -1,0 +1,45 @@
+{
+  "id": "NKA-2026-112",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "severity": "low",
+  "cvss": "CVSS:4.0/AV:A/AC:L/AT:P/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N",
+  "title": "Beacon interval from an access point is used unclamped as a delay in the RTL8852BE driver, stalling the driver capsule for up to 65.5 seconds per join and per leave",
+  "component": "capsule_driver_rtl8852be port control and nonos_wifi_core association",
+  "confidence": "supported",
+  "adversary": "A2",
+  "preconditions": [
+    "Radio range of the machine and an access point that advertises an SSID the station joins",
+    "The access point accepts the association; no passphrase is needed because the delay runs before the handshake",
+    "Not tested on hardware or a host harness"
+  ],
+  "location": "kernel:userland/nonos_wifi_core/src/softmac/assoc.rs:52; kernel:userland/nonos_wifi_core/src/softmac/join/announce.rs:33-35; kernel:userland/capsule_driver_rtl8852be/src/radio/radio_impl.rs:61-62; kernel:userland/capsule_driver_rtl8852be/src/radio/link.rs:46-52; kernel:userland/capsule_driver_rtl8852be/src/sta/join.rs:42,47,53-57; kernel:userland/capsule_driver_rtl8852be/src/mac/port.rs:26-34,55,68; kernel:userland/capsule_driver_rtl8852be/src/sta/vif.rs:28; kernel:userland/capsule_driver_rtl8852be/src/wait.rs:48-53",
+  "description": "The association code reads the beacon interval as a 16-bit value with no clamp (assoc.rs:52) and passes it to the radio when the access point accepts the association (announce.rs:33-35). The driver stores it and calls port_update (join.rs:42,47), which reaches func_sw. func_sw returns early only when the port function bit is clear (port.rs:27-29), but vif_init has already enabled port 0 (vif.rs:28, port.rs:68), so it calls delay_ms(beacon_int + 1) (port.rs:30). delay_ms loops idle_ms(1) until the deadline (wait.rs:48-53), so with an interval of 0xFFFF the capsule's thread sleeps for 65,536 ms. leave repeats the delay with the stored value (join.rs:53-57). The only handling of a zero interval is a replacement by 100 for the beacon spacing register, after the delay (port.rs:55).",
+  "impact": "Availability of the Wi-Fi driver capsule: no join, scan or IPC progress for up to about 65 seconds per association and again per leave, repeatable. No memory, key or privilege effect is shown. A radio-range attacker can already deny Wi-Fi by other means, so the added reach is a longer and cheaper stall of the whole driver.",
+  "scenario": [
+    "A rogue access point beacons the target SSID with a beacon interval field of 0xFFFF.",
+    "The station selects it and the access point accepts the association.",
+    "The driver calls func_sw with 0xFFFF and its single thread sleeps for 65,536 ms.",
+    "A later leave sleeps again for the same time."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "An independent check read the cited code at the audited commit; it was code reading and nothing was run.",
+      "The cited lines were read again at the commit when this record was written, and they agree with the description.",
+      "Not checked: whether the access point is preferred during BSS selection, whether IPC to the driver times out meanwhile, and whether the sibling Wi-Fi drivers share the pattern.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Clamp the advertised beacon interval in the association parser, for example to 1..=1000 time units and otherwise 100, and bound the wait in func_sw to a small fixed maximum, since it only has to cover one real beacon period.",
+  "status": "open"
+}

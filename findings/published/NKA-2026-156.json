@@ -1,0 +1,42 @@
+{
+  "id": "NKA-2026-156",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-11-24",
+    "published": "2026-12-03"
+  },
+  "severity": "informational",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "title": "The bootloader ELF program-header walk adds an unbounded e_phoff with wrapping arithmetic, and the bootloader release profile has overflow checks off",
+  "component": "nonos-bootloader loader/validate (program header walk)",
+  "confidence": "supported",
+  "adversary": "A4",
+  "preconditions": [
+    "A kernel image that already passed signature and attestation checks, or the Development mode, in which the image is attacker chosen anyway",
+    "A bootloader built without overflow checks (its manifest does not enable them)"
+  ],
+  "location": "kernel:nonos-bootloader/src/loader/validate/program.rs:90-105; kernel:nonos-bootloader/src/loader/validate/header.rs:60-95; kernel:nonos-bootloader/Cargo.toml:86-89; kernel:nonos-bootloader/src/entry/pipeline.rs:37-41",
+  "description": "program.rs takes ph_offset from header.e_phoff as usize (a u64 from the file), computes offset = ph_offset + i * ph_size, tests offset + ph_size > data.len() with plain arithmetic, then casts data.as_ptr().add(offset) to a program header pointer under the comment that bounds and alignment were validated (program.rs:93-104; no alignment check exists). validate_header checks the type, machine, entry and phentsize only, so nothing bounds e_phoff or e_phnum (header.rs:60-95). The bootloader is its own package and its release profile sets only codegen-units (Cargo.toml:86-89), so the root manifest's overflow checks do not apply. With overflow checks off, e_phoff = 2^64 - 56 gives offset 0xffffffffffffffc8 and offset + 56 = 0, so the bound test passes and the pointer is 56 bytes before the buffer.",
+  "impact": "Hardening only. If reached, the loader reads 56 bytes before the payload buffer and parses them as a program header, a read and not a write. In the pipeline the signature check and the attestation come first (pipeline.rs:37-41), so a hostile image must already be validly signed, or the machine is in Development mode where the image is chosen by the attacker anyway. The code departs from the project's own overflow rule.",
+  "scenario": [
+    "A kernel image carries e_phoff near 2^64.",
+    "The bound test wraps and passes and the loader reads a header before the buffer."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "An independent session compiled the exact expression standalone with rustc -O -C overflow-checks=off: e_phoff = 2^64-56, i = 0, ph_size = 56 printed offset=0xffffffffffffffc8 offset+ph_size=0x0 bound_test_rejects=false. A black_box variant printed false as well.",
+      "The order of the checks was read at nonos-bootloader/src/boot/crypto/run.rs:42 and nonos-bootloader/src/boot/crypto/signature/verify.rs:31-39.",
+      "Not done: the bootloader was not run on a crafted ELF; the compiler flag line for the bootloader build was not rerun.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Use checked_mul and checked_add for the offset and an alignment check or read_unaligned for the header cast, and bound e_phnum.",
+  "status": "open"
+}

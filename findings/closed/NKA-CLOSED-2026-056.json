@@ -1,0 +1,34 @@
+{
+  "id": "NKA-CLOSED-2026-056",
+  "title": "Scanout rebase arithmetic runs only on sizes already bounded by the mode validation",
+  "component": "Intel display driver capsule, scanout",
+  "claim": "Scanout::rebase computes stride and page count from a caller-supplied size in unchecked u32 arithmetic and mutates its surface state before the plane code validates the size, so an oversized size could wrap the page count and leave the scanout inconsistent.",
+  "location": "kernel:userland/capsule_driver_intel_display/src/engine/scanout_mode.rs:43-61; kernel:userland/capsule_driver_intel_display/src/display/panel_fits.rs:21-23",
+  "affected": {
+    "release": true,
+    "main": false,
+    "main_checked": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "why_not_a_finding": "The arithmetic is unchecked (kernel:userland/capsule_driver_intel_display/src/engine/scanout_mode.rs:43-44) but every caller passes a bounded size. MODE_SET filters the size through fits(), which allows only 640..=8192 by 480..=4096 (kernel:userland/capsule_driver_intel_display/src/display/panel_fits.rs:21-23, used at kernel:userland/capsule_driver_intel_display/src/display/mode_set.rs:56) before any arithmetic, and the other two callers replay a size the scanout already holds. The scanout's width and height are written only after plane programming accepted them or from those callers, so by induction they stay within 8192 by 4096 and the largest product is 2^27, with no u32 wrap.",
+  "routes_tried": [
+    "MODE_SET with huge width and height: stopped by fits() before the arithmetic.",
+    "Firmware-set PIPESRC at takeover: the fields are 13 and 12 bits and Scanout::start refuses sizes outside the plane limits before the scanout exists.",
+    "Link maintenance and undo replaying a stored size: stored sizes are only validated ones.",
+    "State mutated before program() can fail: true, but with a bounded size the remaining failure is a stride or alignment refusal, which runs undo and relights the old size or marks the output Back (kernel:userland/capsule_driver_intel_display/src/display/mode_undo.rs:38-46). Designed recovery.",
+    "Release profile without overflow checks: true, irrelevant because no wrap is reachable."
+  ],
+  "evidence": {
+    "checked_independently": true,
+    "steps": [
+      "The refuter read the cited code at the audited commit and traced the chain; nothing was built or run.",
+      "No boot."
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "closed": "2026-12-03"
+  }
+}

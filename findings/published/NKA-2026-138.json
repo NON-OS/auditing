@@ -1,0 +1,41 @@
+{
+  "id": "NKA-2026-138",
+  "title": "deallocate_frame zeroes 4096 bytes at the raw address before it aligns the address, checks for a double free or checks the device quarantine",
+  "component": "kernel frame allocator (src/memory/frame_alloc)",
+  "severity": "informational",
+  "confidence": "supported",
+  "adversary": "A1",
+  "preconditions": [
+    "A caller that passes an unaligned address or frees a frame that is already free or reallocated",
+    "No such caller was found: all call sites read pass page-aligned values"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:src/memory/frame_alloc/manager/alloc.rs:33-37; kernel:src/memory/frame_alloc/manager/zero.rs:21-34; kernel:src/memory/phys/allocator/contiguous.rs:107-115",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "description": "deallocate_frame calls zero_frame on the raw address first (alloc.rs:34) and only then aligns it down and calls the allocator (alloc.rs:36). zero_frame checks only that the 4096 bytes lie inside the direct map and then writes zeros (zero.rs:21-34); it checks neither alignment nor ownership. The double-free test is a bitmap check that runs after the zeroing, and it cannot tell whose frame it is (contiguous.rs:107-111); a frame held in the device quarantine is zeroed too, before the allocator keeps it allocated (contiguous.rs:112-115). The comment at alloc.rs:35 says callers pass an address inside the frame, not always its base. An unaligned address would zero the start of the next frame and leave the start of its own frame unzeroed. A stale free of a frame that has been reallocated would zero the new owner's data and, because the bitmap says allocated, free it without an error.",
+  "impact": "Defence in depth only. No trigger was found: of the 24 call sites read by search, those opened take page-aligned values; peer map and unmap, orphan free, user stack, DMA coherent and IOMMU release were only searched, not opened.",
+  "scenario": [
+    "A future or missed double free reaches deallocate_frame.",
+    "The frame has been reallocated.",
+    "Its new owner's page is zeroed and then freed."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "Read the three files at the audited commit; an independent check agreed on the order of the steps and listed the call sites. Nothing was run.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Align and validate under the allocator lock first (allocated and not in quarantine), then zero, then clear the bit. Reject an unaligned address instead of zeroing across a frame boundary.",
+  "dates": {
+    "reported": "2026-11-20",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

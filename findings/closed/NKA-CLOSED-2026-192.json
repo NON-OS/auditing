@@ -1,0 +1,33 @@
+{
+  "id": "NKA-CLOSED-2026-192",
+  "title": "The ticket lock guard is Sync for any Send payload, but no instantiation has a non-Sync payload",
+  "component": "kernel SMP ticket lock",
+  "claim": "TicketGuard holds a reference to the lock and so is Sync whenever the payload is Send, even if the payload is not Sync, which is weaker than standard mutex guards.",
+  "location": "kernel:src/smp/ticket.rs:38-41; kernel:src/smp/ticket_guard.rs:24-26",
+  "affected": {
+    "release": true,
+    "main": false,
+    "main_checked": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "why_not_a_finding": "Informational. The observation is true at the commit: TicketMutex is declared Sync for T: Send (kernel:src/smp/ticket.rs:38-41) and TicketGuard holds only a reference to it (kernel:src/smp/ticket_guard.rs:24-26), so the guard is Sync under the same bound; the refuter compiled a copy of both definitions to confirm this. But the two instantiations in the kernel use a unit payload (kernel:src/process/foreign/peer_lock.rs:26) and the paging manager, whose fields are plain integers, options and maps with no Cell or raw pointer. Both are themselves Sync, so no unsound sharing exists and nothing is gained. Adding an explicit Sync bound on the guard is a soundness hygiene fix.",
+  "routes_tried": [
+    "Read both definitions and derived the auto trait result.",
+    "Compiled a field for field replica outside the kernel crate and confirmed the guard of a Cell is Sync; it was not run against the kernel crate.",
+    "Listed every instantiation and checked the payload types for non-Sync fields and found none.",
+    "Noted it is the same class as a published latent soundness finding but a different type, so not a duplicate."
+  ],
+  "evidence": {
+    "checked_independently": true,
+    "steps": [
+      "Re-read every cited line in a detached checkout of the release commit and compared it with the refuter's reasoning. This was code reading at the commit and nothing was run.",
+      "The refuter's own check was also static reading; no kernel boot, test or fuzzing was done for this closed case."
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "closed": "2026-12-03"
+  }
+}

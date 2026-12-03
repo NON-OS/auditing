@@ -1,0 +1,45 @@
+{
+  "id": "NKA-2026-113",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "severity": "low",
+  "cvss": "CVSS:4.0/AV:A/AC:L/AT:P/PR:N/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N",
+  "title": "RTL8852BE driver tunes to any 5 GHz number from 36 to 177 named in an unauthenticated beacon, and programs the transmit power limits of a different channel",
+  "component": "capsule_driver_rtl8852be channel and transmit-power tables, nonos_wifi_core join path",
+  "confidence": "supported",
+  "adversary": "A2",
+  "preconditions": [
+    "Radio range of the machine",
+    "The attacker beacons the SSID the machine is connecting to on a 5 GHz channel its hunt visits, with a DS Parameter Set naming a number outside the world table",
+    "Not tested on hardware; whether the synthesiser locks on such a number is not known"
+  ],
+  "location": "kernel:userland/nonos_wifi_core/src/dot11/parse/parse_beacon.rs:41-44; kernel:userland/nonos_wifi_core/src/softmac/join/listen.rs:46-47; kernel:userland/nonos_wifi_core/src/softmac/join/visit.rs:58-60; kernel:userland/nonos_wifi_core/src/softmac/join/run.rs:56; kernel:userland/capsule_driver_rtl8852be/src/radio/radio_impl.rs:33-34; kernel:userland/capsule_driver_rtl8852be/src/radio/link.rs:35-38; kernel:userland/capsule_driver_rtl8852be/src/chan.rs:20-30; kernel:userland/capsule_driver_rtl8852be/src/sta/tune.rs:58-67; kernel:userland/capsule_driver_rtl8852be/src/phy/txpwr.rs:36-43; kernel:userland/nonos_wifi_core/src/regdom/channel.rs:13-18",
+  "description": "The first byte of the DS Parameter Set in a beacon is taken as the channel with no range check (parse_beacon.rs:41-44). When the SSID matches, listen returns it and visit keeps the band of the step but uses the named channel (listen.rs:46-47, visit.rs:58-60). join then tunes to it and ignores the return value (run.rs:56). The driver's only filter is Chan::new, which accepts every 5 GHz number from 36 to 177 (chan.rs:20-30). tune_to programs the synthesiser and then the transmit power limits (tune.rs:58-67). ch_index maps 36..=64 and 100..=144 explicitly and sends every other 5 GHz number, including 65..=99 and 145..=148, to 14 + 38 + (ch - 149) / 2 (txpwr.rs:36-43), which wraps for numbers below 149. The function that validates the DS channel against the heard channel and the world table, regdom::join_channel (channel.rs:13-18), is used by the sibling Wi-Fi drivers but has no caller under the softmac join path used by this driver. The capsule is built with its own release profile that does not set overflow checks (kernel:userland/capsule_driver_rtl8852be/Cargo.toml:22-27), so the subtraction wraps and does not abort. A host computation over every number from 36 to 177 gave a highest table byte read of 8671 in a table of 8672 bytes, so there is no out-of-bounds read.",
+  "impact": "The radio tunes to a frequency number the world regulatory table does not allow and transmits with the limits of another channel. This is an integrity problem of radio and regulatory behaviour. No memory corruption and no privilege gain is shown. The attacker already controls the channel of a fake access point in this position.",
+  "scenario": [
+    "The user asks to connect to an SSID the attacker knows.",
+    "The attacker transmits a beacon with that SSID and a DS Parameter Set of 70 on a 5 GHz channel the hunt visits.",
+    "listen returns 70, run.rs:56 tunes to 5 GHz channel 70, and Chan::new accepts it.",
+    "set_txpwr computes a wrapped index and programs the limits of another channel."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "An independent check read the cited code at the audited commit; it was code reading and nothing was run.",
+      "The cited lines were read again at the commit when this record was written, and they agree with the description.",
+      "A host arithmetic check of ch_index over the numbers 36 to 177 with 64-bit wrapping was done by the independent check; it is not a run of the capsule.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Pass the DS channel through regdom::join_channel in the softmac join path as the other drivers do, make Chan::new accept only the real 5 GHz channel list, and make ch_index return an Option.",
+  "status": "open"
+}

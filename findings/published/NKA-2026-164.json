@@ -1,0 +1,40 @@
+{
+  "id": "NKA-2026-164",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-11-23",
+    "published": "2026-12-03"
+  },
+  "severity": "informational",
+  "cvss": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "title": "Boot busy-waits 2500 ms before creating init, and with a second CPU online every cpu_id call runs CPUID, which is a VM exit under KVM",
+  "component": "boot (init delay) and CPU id lookup",
+  "confidence": "supported",
+  "adversary": "A1",
+  "preconditions": [
+    "For the second point: two or more CPUs online, in a virtual machine"
+  ],
+  "location": "kernel:src/kernel_core/init/entry/microkernel_main.rs:32-42; kernel:src/arch/x86_64/abi.rs:60-80; kernel:src/smp/sole_cpu.rs:29-37; kernel:src/smp/cpu_id.rs:38-70",
+  "description": "microkernel_main spins on the uptime for 2500 ms with no configuration check before it creates init (microkernel_main.rs:32-42). On x86_64 current_cpu_id returns early only when sole_cpu_apic_id is Some, which needs the CPU count to be 1 or less (sole_cpu.rs:29-37, abi.rs:63-66). Otherwise it executes CPUID on every call (abi.rs:78-79), and resolve in cpu_id.rs calls it first (cpu_id.rs:60-62). The code comment at abi.rs:60-62 says CPUID is an unconditional VM exit under hardware virtualization and that the call is on the syscall, timer and switch paths. The syscall audit path and the current_pid lookup call smp::cpu_id.",
+  "impact": "Performance only, and no security finding. The first session measured, on KVM, a null syscall at p50 1147 cycles with one CPU against 26233 with two, yield 2553 against 62493, and a 1 GiB munmap 141 ms against 2713 ms, and init created at 3000 ms in 10 boots. These numbers were not rerun and bare metal was not measured. The cost falls on every capsule equally.",
+  "scenario": [
+    "The machine boots with two or more CPUs in a virtual machine.",
+    "Every system call pays a VM exit for the CPU id."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "The first session's measurements above, on KVM with a development build; a second session confirmed the code paths by reading and did not rerun them.",
+      "Not done: bare metal cost; reruns of the cycle counts.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Read the CPU id from per-CPU memory (GS base) after bring-up instead of CPUID, and replace the fixed 2500 ms wait with an event.",
+  "status": "open"
+}

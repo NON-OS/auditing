@@ -1,0 +1,32 @@
+{
+  "id": "NKA-CLOSED-2026-030",
+  "title": "The boot memory manager does not reject overlapping handoff regions, but nothing initialises or allocates from it",
+  "component": "boot memory manager (unused module)",
+  "claim": "The boot memory manager builds its regions from the loader handoff and never checks that they overlap, so an Available range overlapping kernel or hardware regions could hand out frames inside them.",
+  "location": "kernel:src/memory/boot_memory/manager/setup.rs:36-59; kernel:src/memory/boot_memory/manager/validate.rs:36-53; kernel:src/memory/boot_memory/manager/api.rs:27-55",
+  "affected": {
+    "release": true,
+    "main": false,
+    "main_checked": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "why_not_a_finding": "The missing overlap check is real (kernel:src/memory/boot_memory/manager/validate.rs:36-53), but the manager is installed only through boot_memory::init (kernel:src/memory/boot_memory/manager/api.rs:27-42), which nothing outside the module calls, and allocation returns NotInitialized until then (api.rs:48,54). The init_boot_memory function that was first suspected is a different function that calls the live memory init (kernel:src/arch/init_boot_memory.rs:17-23). The live allocator builds from the handoff memory map.",
+  "routes_tried": [
+    "Searched for a caller of boot_memory init and allocate functions: none in the kernel.",
+    "Checked re-exports and glob imports of the module: none.",
+    "Checked the live allocator: it does not use this module. Whether it handles overlapping entries from a malformed handoff is a different claim and was not assessed.",
+    "Not run: nothing was built or booted."
+  ],
+  "evidence": {
+    "checked_independently": true,
+    "steps": [
+      "Read the code and searched callers at the audited commit; nothing was built or run."
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "closed": "2026-12-03"
+  }
+}

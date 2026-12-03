@@ -1,0 +1,42 @@
+{
+  "id": "NKA-2026-141",
+  "title": "P256 ECDSA signing tests the top bit of s instead of s > n/2 for low-s normalisation, and four related cryptographic hygiene observations carry no attacker chain",
+  "component": "crypto: p256 ECDSA, secret key types, cryptofs, capability token material",
+  "severity": "informational",
+  "confidence": "supported",
+  "adversary": "A1",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-11-18",
+    "published": "2026-12-03"
+  },
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "preconditions": [
+    "Code that signs with the P-256 ECDSA routine, or a verifier that expects low-s signatures",
+    "Items 3 to 5 need a future code change or an unreferenced path to matter"
+  ],
+  "location": "kernel:src/crypto/asymmetric/p256/ecdsa.rs:80-85; kernel:src/crypto/asymmetric/p256/ecdsa.rs:115-125; kernel:src/crypto/asymmetric/ed25519/signature.rs:32-33; kernel:src/crypto/pqc/ml_dsa_65/types.rs:26-28; kernel:src/crypto/asymmetric/rsa/keys.rs:32-33; kernel:src/fs/cryptofs/crypto.rs:36-46; kernel:src/capabilities/token/material.rs:19; kernel:src/capabilities/token/types/construct.rs:24-28",
+  "description": "1. The signer normalises a high s by testing bit 7 of the first byte of s (ecdsa.rs:80-85), which tests s >= 2^255, not s > n/2. A signature whose s lies between n/2 and 2^255 stays unnormalised. The window is about 2^223 wide, so roughly 2^-33 of signatures. The verifier accepts any s in 1 to n-1 (ecdsa.rs:115-125), so this is malleability only, with no forgery. 2. Secret key types derive Debug: the Ed25519 KeyPair (ed25519/signature.rs:32-33), MlDsa65SecretKey (ml_dsa_65/types.rs:26-28) and RsaPrivateKey (rsa/keys.rs:32-33). No use of the debug format on one of them was found, so a future log line would print the key. 3. The per-file key of cryptofs is PBKDF2 over the path with a salt stored beside the ciphertext (cryptofs/crypto.rs:36-46), so confidentiality rests on nothing secret. It is reached from the filesystem init (fs/ops.rs:27) and no syscall caller was found. 4. The capability token material encodes expires_at_ms None and Some(0) as the same eight bytes (token/material.rs:19), and CapabilityToken::empty() uses Some(0) (construct.rs:24-28), so a signed expired token and a signed never-expiring token have the same MAC input. No signed Some(0) token with permissions was found. Items 2 to 4 are hygiene or dead-code observations with no chain from an attacker to an effect.",
+  "impact": "No privilege or secret is gained by the high-s window (malleability of a valid signature only). Items 2 to 4 are latent: they matter only if a later change prints a key, calls the cryptofs path from a syscall, or signs a token with an expiry of zero.",
+  "scenario": [
+    "A party holding a valid P-256 signature whose s is in the unnormalised window cannot produce a different valid signature by negating s unless the verifier is expected to refuse high-s values.",
+    "A later change that logs a KeyPair, MlDsa65SecretKey or RsaPrivateKey with the debug format would write the secret into the log.",
+    "A later syscall that reaches the cryptofs path would store data under a key anyone who can read the stored salt and the path can derive."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "An independent check re-read ecdsa.rs:80-85 and ecdsa.rs:115-125 and computed the window width as about 2^223; verify accepts any s in 1 to n-1, so this is malleability, not forgery.",
+      "The same check re-read the Debug derives, the cryptofs key derivation and the token material line and found no caller that makes items 2 to 4 reachable; it did not search again for debug-format uses.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Compare s with n/2 as a big integer in constant time before negating. Remove the Debug derive from secret key types or implement it with the value redacted. Remove the cryptofs path or bind its key to a secret. Encode an absent expiry and an expiry of zero differently in the token material.",
+  "status": "open"
+}

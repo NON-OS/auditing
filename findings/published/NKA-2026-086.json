@@ -1,0 +1,42 @@
+{
+  "id": "NKA-2026-086",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "severity": "low",
+  "confidence": "supported",
+  "title": "ACPI PCI_Config write narrowing for bridges leaves Bridge Control at offset 0x3E and the Command memory and I/O enable bits writable on an unclaimed bridge",
+  "component": "hardware broker ACPI PCI_Config",
+  "adversary": "A1",
+  "cvss": "CVSS:4.0/AV:L/AC:L/AT:N/PR:H/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N",
+  "preconditions": [
+    "The capsule that owns the acpi service and holds AcpiOwner (a compromised ACPI capsule, or AML it runs)",
+    "A type 1 or type 2 bridge that no other capsule has claimed (bridges are not claimed by the driver capsules in the images read)"
+  ],
+  "location": "kernel:src/hardware/broker/acpi/rule/bridge.rs:24-55; kernel:src/hardware/broker/acpi/pci_access.rs:36-56; kernel:src/hardware/broker/acpi/rule/ports.rs:48-53; kernel:src/hardware/broker/acpi/kernel/held.rs:49-56; kernel:src/syscall/microkernel/acpi/owner_gate.rs:26-28",
+  "description": "bridge_write refuses writes overlapping ROUTING (0x18 to 0x30) and a change of Command bit 2, bus mastering (bridge.rs:28,44-53). Offset 0x3E, Bridge Control, is outside both. The kernel's own PCI code defines it and uses it to reset the secondary bus (kernel:src/drivers/pci/config/bridge.rs:107-116). The only claim check is on the bridge itself (ports.rs:48-51, held.rs:49-55); claims on devices below it are not consulted. A 16 bit write of 0x0040 at 0x3E to an unclaimed bridge passes admit and bridge_write and reaches cfg.write16 (pci_access.rs:43-52). Command bits 0 and 1 (I/O and memory space enable) and the bridge's own BARs are also outside the refused span. The comment in bridge.rs says the intent is never to rewrite a bridge's bus numbers, windows or secondary status, and the VGA and ISA enable bits change which legacy ranges are forwarded.",
+  "impact": "The ACPI owner can reset the secondary bus below an unclaimed bridge, or stop decode and change legacy forwarding, which interrupts devices below it, including devices claimed by other capsules. Availability only; no memory corruption, leak or privilege was shown. The same party can already disable an unclaimed bridge's decode through Command bits 0 and 1. Whether a downstream device's claim or IOMMU state misbehaves after a secondary bus reset was not traced.",
+  "scenario": [
+    "The ACPI capsule calls MkAcpiPci with the address of an unclaimed root or downstream port plus register 0x3E, width 2, write, value 0x0040.",
+    "admit passes because no other capsule claimed the bridge; bridge_write finds 0x3E outside ROUTING and Command.",
+    "cfg.write16 sets the secondary bus reset bit; devices behind the bridge are reset."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "A first read of the code found the chain: the span checked in bridge_write. It took the register layout from memory of the PCI specification.",
+      "An independent check confirmed the register meaning from the kernel's own code (BRIDGE_CONTROL at offset 0x3E and the reset helper), confirmed that only the bridge's own claim is consulted, and listed the other unrefused fields (Command bits 0 and 1, bridge BARs). It found no re-validation of downstream devices after a bridge write. It did not boot.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "For header types 1 and 2 refuse writes to 0x3E-0x3F that change bits other than the parity and SERR bits, refuse changes to Command bits 0 and 1 as is done for bit 2, and refuse the bridge BARs, with proof cases for each.",
+  "status": "open"
+}

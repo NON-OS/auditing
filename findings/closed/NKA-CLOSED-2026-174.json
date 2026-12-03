@@ -1,0 +1,32 @@
+{
+  "id": "NKA-CLOSED-2026-174",
+  "title": "The boot nonce rests on weak timing entropy when the CPU has no hardware random source, but no secrecy decision relies on it",
+  "component": "boot entropy and kernel address randomisation",
+  "claim": "A candidate said that on a CPU without RDRAND or RDSEED the boot nonce comes only from timer jitter, so the stack canary, allocator seed and derived values could be guessed.",
+  "location": "kernel:src/memory/kaslr/manager/entropy.rs:36-59; kernel:src/memory/kaslr/manager/nonce.rs:53-54; kernel:src/kernel_core/init/entry/init_boot_entropy.rs:33-38",
+  "affected": {
+    "release": true,
+    "main_checked": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "why_not_a_finding": "The observation is true at the commit: the pool starts at a public constant (kernel:src/memory/kaslr/manager/state.rs:21), is mixed with a timer product and optional hardware draws, and the nonce is an invertible function of it. It has no demonstrated security effect because no consumer enforces a decision. The only stack canary checker has no caller (kernel:src/memory/hardening/manager/api.rs:43). The allocator seed is stored and never read, and frame allocation is a deterministic scan (kernel:src/memory/phys/allocator/alloc.rs:39-51). The subkey derivation is only checked for a non zero result (kernel:src/memory/kaslr/manager/integrity.rs:43-58). The memory proof check that uses the nonce has no caller (kernel:src/memory/proof/manager/api_info.rs:58-62). No syscall was found that returns the nonce. One correction to the candidate: kaslr::init does not overwrite the nonce at this commit, since its only caller path has no caller. It would become more important if any consumer goes live, so mixing in a firmware seed is worth doing.",
+  "routes_tried": [
+    "Traced each consumer of the nonce: canary, allocator seed, subkey derivation, memory proof. None enforces a decision.",
+    "Checked the hardware draw retries (kernel:src/arch/x86_64/cpu_random/read.rs) and that a failure is logged and boot continues.",
+    "Looked for a syscall that exposes the nonce or a value derived from it: none found, not traced exhaustively.",
+    "Compared with the published findings list: nothing on boot entropy. No entropy was measured and nothing was booted."
+  ],
+  "evidence": {
+    "checked_independently": true,
+    "steps": [
+      "A separate refuter read the cited code at the audited commit; the check was code reading and nothing was run or built.",
+      "The cited lines were read again at the commit while writing this case. No timing, hardware or boot test was done."
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "closed": "2026-12-03"
+  }
+}

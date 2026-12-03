@@ -1,0 +1,44 @@
+{
+  "id": "NKA-2026-120",
+  "title": "The Linux install role accepts an old, validly signed Debian Release or Alpine APKINDEX over plain HTTP, so dependency packages can be rolled back",
+  "component": "userland capsule_linux install (deb index, apk index, mirror)",
+  "severity": "low",
+  "confidence": "supported",
+  "adversary": "A2",
+  "preconditions": [
+    "A network position on the install path: the local network or ISP when the person picks Direct, an exit relay when the route is anonymised, or the mirror operator",
+    "An older signed index that still lists the exact version of the package the person chose (its pin is checked separately)",
+    "Not reproduced; the effect stays inside the Linux personality"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:userland/capsule_linux/src/linux/install/mirror.rs:26-29; kernel:userland/capsule_linux/src/linux/install/deb/release.rs:17-20; kernel:userland/capsule_linux/src/linux/install/deb/index.rs:36-63; kernel:userland/capsule_linux/src/linux/install/get/index.rs:27-47; kernel:userland/capsule_linux/src/linux/install/run.rs:60-64; kernel:userland/capsule_linux/src/linux/install/deb/run.rs:64-67",
+  "cvss": "CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N",
+  "description": "The Alpine mirror is reached over cleartext HTTP on port 80 (mirror.rs:26-29). The Debian loader checks the Release signature and then trusts only the SHA256 list inside it (deb/index.rs:36-63). The source states that Valid-Until is not checked because the machine has no clock it trusts, so a replayed older Release is not caught (deb/release.rs:17-20). The Alpine loader accepts an APKINDEX whenever its signature verifies (get/index.rs:27-47). Neither path compares the index date or version with an index accepted earlier. The market pin applies only to the package the person chose (run.rs:62; deb/run.rs:65-66), so dependencies are held only to the hashes of whatever signed index the network party serves. The limitation is documented in the source comment; this entry records its effect.",
+  "impact": "A party on the install path can make the installer resolve and unpack older, validly signed dependency packages that the archive has since replaced, including versions with known vulnerabilities. The chosen package itself stays pinned. The effect is inside the Linux personality; no kernel memory effect was found.",
+  "scenario": [
+    "The person installs a package; the installer fetches the index over HTTP through the chosen route.",
+    "The network party serves an old Release with its Release.gpg, or an old APKINDEX.tar.gz, together with the matching old index and package files.",
+    "The signature and hashes verify, so dependency records from the old index are accepted and the older dependency versions are unpacked."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "The sweep read the Debian and Alpine index loaders, the mirror constant and the HTTP fetch, and found no date, Valid-Until or version floor check.",
+      "An independent review re-read the same lines, traced the pin to the chosen package only (run.rs:62; deb/run.rs:65-66), and searched for a version floor among the installed-package records and found none. It narrowed the claim to dependencies. It tried TLS or a pinned mirror certificate (none), a higher-layer floor (none found) and a trusted clock (the source says there is none).",
+      "No boot and no replay was run. A trace of how time is obtained was not done.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Keep a per-install high-water mark, such as the newest Release Date or index build, in the install records and refuse an index older than the last one accepted. Check Valid-Until against a time from an authenticated source when one exists, or pin dependency hashes in the market listing as is already done for the mirror tools.",
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

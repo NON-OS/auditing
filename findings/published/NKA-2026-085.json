@@ -1,0 +1,42 @@
+{
+  "id": "NKA-2026-085",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "severity": "low",
+  "confidence": "supported",
+  "title": "The ACPI port write path does not refuse the i8042 reset commands that the PIO broker refuses, so an ACPI owner can reset the processor without the wipe",
+  "component": "hardware broker ACPI SystemIO access",
+  "adversary": "A1",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N",
+  "preconditions": [
+    "The capsule that owns the acpi service and holds AcpiOwner (a compromised ACPI capsule, or AML it runs)",
+    "No other capsule holds a claim covering port 0x64: the PS/2 driver normally holds 0x60-0x64, so its claim must be absent (before it claims, after it exits, between a crash and a restart, or an image without it)"
+  ],
+  "location": "kernel:src/hardware/broker/acpi/port_access.rs:40-57; kernel:src/hardware/broker/acpi/rule/ports.rs:26-41; kernel:src/hardware/broker/acpi/rule/legacy.rs:30-45; kernel:src/hardware/broker/acpi/io_grant.rs:28-55; kernel:src/hardware/broker/acpi/kernel/held.rs:44-46; kernel:src/hardware/broker/pio/access/reset_rule.rs:19-41; kernel:src/hardware/broker/platform.rs:26-27; kernel:src/syscall/microkernel/acpi/owner_gate.rs:26-28",
+  "description": "The PIO broker refuses writes to the i8042 command port 0x64 of 0xD1 or any value from 0xF0, because they reset the processor with no ZeroState wipe (reset_rule.rs:19-25, 32-40). The ACPI path applies a different rule set. LEGACY_PORTS has no entry for 0x60 to 0x64 (legacy.rs:30-45), rule::io refuses only a legacy range, the FADT reset register or a port another capsule holds (ports.rs:31-39), and port_write tests only for SLP_EN before it executes outb (port_access.rs:42-56). The registers are owner only (owner_gate.rs:26-28). So when no other capsule holds port 0x64, MkAcpiRegion on it and MkAcpiPort with value 0xFE are admitted.",
+  "impact": "Reset of the processor without the kernel's wipe, which bypasses the stated goal of the ACPI rule list (it refuses 0x92 and 0xCF9 for that reason). RAM survives a warm reset, and whether firmware clears it was not checked. The same owner can already write the SMI command port 0xB2, which lowers the added reach. Availability only; no read of memory was shown. While the PS/2 driver holds its claim, grant and every access are refused, so this is conditional.",
+  "scenario": [
+    "The ACPI capsule calls MkAcpiRegion with space 1, base 0x64, length 1; rule::io admits it because no other capsule holds 0x64.",
+    "It calls MkAcpiPort to write width 1 at port 0x64 with value 0xFE; port re-asks the rule and port_write sees no SLP_EN and executes outb.",
+    "The i8042 pulses the reset line (hardware behaviour, not tested)."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "A first read of the code found the chain: the two rule sets and the missing 0x60 to 0x64 entry.",
+      "An independent check re-read the grant and access path and found that the only stop is another capsule's claim: platform.rs registers a PS/2 record with a PIO range at 0x60, held for the PS/2 driver, so both grant and each access are refused while that driver holds it. It listed the cases where the claim is absent. It did not boot, did not test the i8042 under QEMU and did not read the PS/2 driver's restart policy.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Call the PIO broker's resets_machine, or a shared copy of it, in the ACPI port_write before the out, or add 0x60-0x64 to LEGACY_PORTS with a read only exception, and add port 0x64 with 0xFE and 0xD1 to the AML port proofs.",
+  "status": "open"
+}

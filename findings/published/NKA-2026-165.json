@@ -1,0 +1,45 @@
+{
+  "id": "NKA-2026-165",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "severity": "informational",
+  "cvss": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N",
+  "title": "On one CPU a capsule thread that only spins delays another capsule's IPC round trips to about 50 ms on average and about 300 ms at most, because wake-ups of Normal-band processes do not preempt",
+  "component": "scheduler (time slice, wake-up preemption for the Normal band)",
+  "confidence": "confirmed",
+  "adversary": "A1",
+  "preconditions": [
+    "One CPU (the effect did not appear with two CPUs)",
+    "A capsule that can start a thread (the test capsule held CoreExec, IPC, Memory and Debug)",
+    "The victim is in the Normal band, as the desktop shell is",
+    "Tested on a development build with a test capsule, not on a published image"
+  ],
+  "location": "kernel:src/arch/x86_64/interrupt/apic/preemption/install.rs:23-25; kernel:src/process/scheduler/preemption/state.rs:20; kernel:src/process/scheduler/preemption/tick.rs:48-53; kernel:src/interrupts/timer/tick.rs:50-71; kernel:src/process/scheduler/preemption/band_wake.rs:23-30; kernel:src/kernel_core/process_spawn/capsule_spawn/runner/install/priority.rs:31-40; kernel:src/userspace/capsule_desktop_shell/spawn.rs:31",
+  "description": "The tick runs at 100 Hz (install.rs:23-25) and a time slice is 10 ticks, so 100 ms (state.rs:20). When the slice is used up a reschedule is requested (tick.rs:48-53), and a tick switches threads only if it interrupted user mode (timer/tick.rs:50-71). Wake-up preemption exists only for a woken High or RealTime process (band_wake.rs:23-30). Capsules start in the Normal band unless they are named in the lists in priority.rs, and the desktop shell is on none of them (spawn.rs:31). So with one CPU a thread that never makes a call keeps the CPU for its whole slice, and a Normal-band server that it shares the CPU with waits for that slice on each hop of a round trip. The test also showed that a loop of getpid, of large mmap and munmap calls, and of MkCapsuleLoad calls gives the same delay as a pure spin, so the cause is the slice and not a long call.",
+  "impact": "On a one-CPU machine any capsule that can start a thread can make the round trips of Normal-band capsules take 100 ms to 300 ms each, which slows them but does not stop them. This is equal-band time sharing as designed, and the spinner gets no more than its share. With two CPUs no delay was seen. The effect on High-band capsules (compositor, input path) was not tested and by the code they are preempted at the next tick.",
+  "scenario": [
+    "A capsule starts a thread that loops on user code with no system call.",
+    "A second thread of the same capsule pings the desktop shell with IPC round trips.",
+    "On one CPU 122 pings completed in 6 seconds against about 250,000 with no spinner, and every ping took over 10 ms."
+  ],
+  "evidence": {
+    "reproduced": true,
+    "steps": [
+      "Development build of the audited commit with a test capsule replacing userland/capsule_attack, scratch keys, KVM, one CPU, 4 GiB. An independent session booted a copy of the worker's image with: nix develop --command python3 tools/nonos-qemu --image <img> --tpm --fresh --headless --net off --smp 1 --mem 4G --serial <log> --timeout 1200.",
+      "It printed: baseline shell_pings_ok=290419 over10ms=0 max 8 ms; pure user spin shell_pings_ok=124 over10ms=124 over50ms=6 max 286 ms; getpid loop 126 pings max 286 ms; mmap+munmap loop 124 and 131 pings max 286 and 248 ms; capsule_load loop 118 pings max 266 ms; baseline again 301157 pings max 9 ms.",
+      "The first session saw the same on two boots (122 to 127 pings, max 278 to 336 ms) and saw no starvation on two boots with two CPUs.",
+      "Not done: the attacker in a third capsule; two CPUs rerun; High-band victims; real single-core hardware."
+    ]
+  },
+  "remediation": "Decide whether Normal-band IPC servers should be woken ahead of a spinning thread, for example by giving a woken server a short remaining-slice bound or by a shorter slice when threads are waiting on IPC replies. Document the 100 ms slice as the latency bound on one CPU.",
+  "status": "open"
+}

@@ -1,0 +1,32 @@
+{
+  "id": "NKA-CLOSED-2026-023",
+  "title": "The Multiboot2 tag walk loops on a zero-size tag, but the parser has no caller",
+  "component": "x86_64 Multiboot2 info parser (unused code)",
+  "claim": "The Multiboot2 tag walk never advances on a tag of size 0 and overflows on a size near 2^32, so a crafted info block could hang or crash early boot.",
+  "location": "kernel:src/arch/x86_64/multiboot/state/parse/core.rs:76-80; kernel:src/arch/x86_64/multiboot/state/parse/core.rs:171-172; kernel:src/arch/x86_64/multiboot/ops/init.rs:33-42; kernel:scripts/baselines/unreachable.txt:1253",
+  "affected": {
+    "release": true,
+    "main": false,
+    "main_checked": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "why_not_a_finding": "The reading of the loop is accurate (kernel:src/arch/x86_64/multiboot/state/parse/core.rs:171-172 advances by a size that can be 0), but the parser is reachable only through init_with_info (kernel:src/arch/x86_64/multiboot/ops/init.rs:33-42), which nothing calls. The project dead-code baseline lists it (kernel:scripts/baselines/unreachable.txt:1253). The x86_64 entry code calls kernel_entry with the UEFI loader handoff, not a Multiboot2 info pointer (kernel:src/arch/x86_64/asm/start.S:42-45).",
+  "routes_tried": [
+    "Searched for a caller of init_with_info, initialize and parse_info: none.",
+    "Checked the entry assembly for a Multiboot2 pointer: none is passed.",
+    "Checked the other init_early function: it does not touch Multiboot2.",
+    "Not run: nothing was built or booted."
+  ],
+  "evidence": {
+    "checked_independently": true,
+    "steps": [
+      "Read the code and searched callers at the audited commit; nothing was built or run."
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "closed": "2026-12-03"
+  }
+}

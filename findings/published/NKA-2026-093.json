@@ -1,0 +1,47 @@
+{
+  "id": "NKA-2026-093",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "severity": "low",
+  "cvss": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N",
+  "title": "The attest capsule reads only the first 128 processes and cannot tell it was cut short, so a capsule that creates threads can make its invariant verdicts and route-report caller lookup cover only a prefix",
+  "component": "capsule_attest (live process snapshot), MkProcStat, MkThreadSpawn",
+  "confidence": "supported",
+  "adversary": "A1",
+  "preconditions": [
+    "Code execution in a capsule that holds IPC, which is enough to call MkThreadSpawn",
+    "To hide a violating capsule, a privileged spawner must start that capsule after the table passes 128 entries; only image-catalogue spawns can carry Admin or Debug, so the hiding of a real violation was not shown",
+    "No consumer that acts on the verdict was found, so the effect shown is a wrong display and a refused report",
+    "Not run on a booted build"
+  ],
+  "location": "kernel:src/syscall/contract/cap_table/mk_ipc.rs:30; kernel:src/syscall/microkernel/process/thread.rs:20-29; kernel:src/process/core/table/thread_spawn.rs:58-65; kernel:src/process/core/table/access.rs:25-31; kernel:src/process/api.rs:37-39; kernel:src/syscall/microkernel/procstat.rs:35-58; kernel:userland/capsule_attest/src/state/live/types.rs:21; kernel:userland/capsule_attest/src/state/live/read.rs:31-36; kernel:userland/capsule_attest/src/state/live/identity.rs:35-40; kernel:userland/capsule_attest/src/server/handlers/proof_verdict.rs:38-48; kernel:userland/capsule_attest/src/server/handlers/route_report.rs:36-38",
+  "description": "The attest capsule asks MkProcStat for at most MAX_PROCS = 128 entries (types.rs:21, read.rs:31-32, identity.rs:35-36). The kernel returns min(max_entries, process count) both as the header count and as the call result (procstat.rs:40,46,58); only max_entries == 0 returns the total (procstat.rs:37-38), and the attest capsule never makes that call. The capsule therefore cannot see that it received a prefix. Every runtime invariant verdict is computed over that prefix and returned as HOLDS when the prefix has no violator, with the count of entries read as the size it covers (proof_verdict.rs:38-48). The caller lookup for ROUTE_REPORT scans the same prefix and answers E_PERM when the sender is not in it (identity.rs:35-40, route_report.rs:36-38). The table keeps insertion order (access.rs:25-31, process/api.rs:37-39), so the entries cut off are the latest created. MkThreadSpawn is gated only by the IPC capability (mk_ipc.rs:30), and every thread gets its own table entry with the parent's capabilities (thread_spawn.rs:58-65). No thread or process count limit was found by search of src (not exhaustive).",
+  "impact": "The attest service's invariant verdict can be shown as HOLDS for a set of capsules that does not include late entries, and the route report from a transport capsule that starts after the table passes 128 entries is refused. Entries before the attacker's threads keep their position, and the attacker's own main entry precedes its threads, so a capsule cannot hide itself this way. The verdict is displayed and not enforced anywhere the review found. No memory corruption and no privilege gain.",
+  "scenario": [
+    "A capsule with IPC calls MkThreadSpawn about 130 times with parked threads, so the process table holds more than 128 entries.",
+    "A capsule that is started after that point is not in the first 128 entries the attest capsule reads.",
+    "A client asks the attest capsule for the invariant verdicts. The verdicts are computed over the first 128 entries and returned as HOLDS with that count.",
+    "If the late capsule is a transport that posts a route report, the attest capsule cannot find its pid and answers E_PERM."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "An initial read-only review of the attest capsule found the 128 entry buffer, the way the kernel returns the count, and the verdict over the prefix.",
+      "An independent second review confirmed each step at the audited commit and found that an unprivileged capsule can raise the table length because threads are table entries with no count limit. It tried a process or thread ceiling (none found), threads outside the table (they are in it), a total in the header (the header count equals the number written), and insertion order protecting early services (it does, which narrows the effect). It searched userland for any consumer of the verdict that decides something and found none, and found that the clients of the attest service are displays and the network anonymiser's report post. Published findings on thread control block leaks and similar are different bugs.",
+      "Not checked: how close the table is to 128 entries at idle, whether the transports are started late on network enable, and the claims register text for these invariants.",
+      "Not done: no image was booted and no capsule was run.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Call MkProcStat with max_entries = 0 first and size the read to the total, or return the unchecked verdict when the total exceeds MAX_PROCS. In identity(), look the pid up with a per-pid kernel query instead of scanning a prefix. A regression test would run the verdict query with more than 128 table entries and assert that it does not report HOLDS.",
+  "status": "open"
+}

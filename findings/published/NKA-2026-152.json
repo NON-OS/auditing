@@ -1,0 +1,41 @@
+{
+  "id": "NKA-2026-152",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-11-23",
+    "published": "2026-12-03"
+  },
+  "severity": "informational",
+  "cvss": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "title": "The user page-fault kill path never drops its interrupt context guard, so the per-CPU interrupt depth only grows",
+  "component": "interrupt context guard (page fault kill path)",
+  "confidence": "supported",
+  "adversary": "A1",
+  "preconditions": [
+    "A capsule that takes an unfixable page fault, which kills it"
+  ],
+  "location": "kernel:src/interrupts/handlers/exceptions/page_fault.rs:29-35; kernel:src/interrupts/handlers/exceptions/page_fault.rs:74-80; kernel:src/process/exit/exit_and_yield.rs:26-38; kernel:src/process/exit/park.rs:34-57; kernel:src/interrupts/safety/context.rs:66-82; kernel:src/memory/paging/manager/shootdown/report_cpu.rs:37",
+  "description": "The page fault handler takes a guard with set_interrupt_context (page_fault.rs:31). For a user fault that cannot be fixed it calls terminate_user_process (page_fault.rs:74-80), which calls exit_and_yield (exit_and_yield.rs:26-38), which ends in park (park.rs:34-57), an infinite loop that returns nothing. The guard's Drop (context.rs:68-75) never runs, so each killed process leaves the CPU's interrupt depth one higher and its in-interrupt flag set. The counter is a u8 and wraps at 256 (context.rs:81). Only the page fault handler on the kill path does this; the general protection handler does not take the guard. The timer trampoline also holds its guard across a possible task switch, so the counter is not exact even without faults.",
+  "impact": "Diagnostic skew only. The depth is read only by the irq_depth field in a shootdown report (report_cpu.rs:37), and in_interrupt_context has no caller in the tree. No behaviour change was found.",
+  "scenario": [
+    "A capsule faults on an unmapped address and is killed.",
+    "The CPU's interrupt depth stays raised for good.",
+    "The depth shown in diagnostics is wrong."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "A first session booted a development build with one line added to the compositor (a write to address 8) on KVM with two CPUs, read the counters with the QMP command x/16xb at the address of INTERRUPT_DEPTH, and saw nine killed processes and depths 6 and 3, unchanged 45 seconds later. A second session checked the code by reading only and did not rerun the boot.",
+      "Not done: the wrap at 256 was not reached; the general protection path and the timer guard were read only.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Drop the guard before the call that does not return, or have the exit path reset the CPU's depth, and fix the timer trampoline's guard so the counter stays exact.",
+  "status": "open"
+}

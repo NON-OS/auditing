@@ -1,0 +1,32 @@
+{
+  "id": "NKA-CLOSED-2026-033",
+  "title": "Keyring store request wraps a long key length into a 16-bit field",
+  "component": "kernel keyring capsule client and protocol",
+  "claim": "encode_store writes the key length as a 16-bit value but appends all key bytes, so data longer than 65535 bytes would produce a mis-framed request that the keyring capsule might parse as a shorter key or as trailing fields.",
+  "location": "kernel:src/security/keyring_capsule/protocol/encode/store.rs:35-36",
+  "affected": {
+    "release": true,
+    "main_checked": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "why_not_a_finding": "The unchecked 16-bit cast is real, but it fails closed. The receiving handler returns an error unless the frame length equals the header plus the declared data length exactly (kernel:userland/capsule_keyring/src/server/handlers/store.rs:41-44), so a wrapped length never yields a stored short key or a smuggled field. The only kernel caller passes a fixed 32-byte key (kernel:src/fs/blockfs_volume/format_volume.rs:20-26).",
+  "routes_tried": [
+    "Confirmed the cast exists and the client does not check the length (store.rs:35-36 and kernel:src/security/keyring_capsule/client/store.rs:25-30).",
+    "Searched for callers. The sweep's note that none exists was wrong: format_volume calls store with a 32-byte array. No syscall passes caller-sized data into store.",
+    "Read the receiver: a length mismatch gives an EINVAL reply, so no trailing bytes are parsed as another field.",
+    "Checked the transport reply bound (kernel:src/services/lifecycle/transport.rs:97). Request size limits were not traced and were not needed given the receiver check."
+  ],
+  "evidence": {
+    "checked_independently": true,
+    "steps": [
+      "Code reading at the audited commit only. Nothing was built or run.",
+      "Residual: hygiene only. Return an error in encode_store when data.len() exceeds u16::MAX."
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "closed": "2026-12-03"
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "id": "NKA-2026-129",
+  "title": "nox pull aborts the terminal capsule when a server sends a Content-Length that wraps the framing end offset",
+  "component": "userland capsule_terminal (nox pull framing)",
+  "severity": "low",
+  "confidence": "supported",
+  "adversary": "A2",
+  "preconditions": [
+    "The user runs nox pull against a server the attacker controls, or the attacker is on the cleartext path",
+    "Release profile without overflow checks, read from the capsule manifest",
+    "Not reproduced"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:userland/capsule_terminal/src/command/builtin/nox/pull/http_parse.rs:30-34; kernel:userland/capsule_terminal/src/command/builtin/nox/pull/scan.rs:46-62; kernel:userland/capsule_terminal/src/command/builtin/nox/pull/framing.rs:36-51; kernel:userland/capsule_terminal/src/command/builtin/nox/pull/fetch_keep.rs:34-44; kernel:userland/capsule_terminal/Cargo.toml:58-71; kernel:userland/libc/src/panic.rs:40-47",
+  "cvss": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N",
+  "description": "parse_head stores the Content-Length from parse_usize, which uses checked arithmetic but accepts any value up to usize::MAX (http_parse.rs:30-34; scan.rs:46-62). frame computes end = head.body_off + len with a plain add (framing.rs:41). For a length of usize::MAX minus body_off plus 1 or more, end wraps below body_off, so the test raw.len() < end is false and Framed is returned with a body range whose start is above its end (framing.rs:36-52). For a 200 status, fetch_keep indexes &raw[f.body] (fetch_keep.rs:38-40) and the slice start above end panics. The capsule manifest sets panic = abort and no overflow-checks for release or dev (Cargo.toml:58-72), so the add wraps and the panic is at the slice; the kernel overflow-checks setting belongs to the kernel package. The panic handler logs and exits with 134 (libc/panic.rs:40-47). The keep-alive path is tried first, so this is reached before the non-keep-alive path, which returns None on an inverted range.",
+  "impact": "Denial of service of the terminal capsule: the process exits and every tab and job in it ends. The user can reopen it. The panic comes from the Rust slice bounds check, so no memory corruption was found. Whether the supervisor restarts the terminal was not checked.",
+  "scenario": [
+    "The user runs nox pull against the attacker server, over plain TCP.",
+    "The server answers 200 with Content-Length: 18446744073709551615 (for a 64-bit usize).",
+    "framing wraps, fetch_keep slices with start above end, and the terminal exits with 134."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "The sweep read the pull path from the command to the framing add and the profile settings.",
+      "An independent review confirmed each step, checked that the capsule is its own package so the kernel overflow-checks setting does not apply, that parse_usize has no upper limit tied to MAX_FETCH, that frame runs before any status test, and that the non-keep-alive path does not panic. It did not check the head-only fetch used with skip_unchanged for the same add.",
+      "No build or run was done.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Use checked_add in framing.rs:41 and in the non-keep-alive length computation in fetch.rs:70, and treat an overflow, or a Content-Length above MAX_FETCH, as an error. Optionally set overflow-checks = true in the capsule release profile.",
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

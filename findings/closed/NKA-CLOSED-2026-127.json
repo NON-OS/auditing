@@ -1,0 +1,33 @@
+{
+  "id": "NKA-CLOSED-2026-127",
+  "title": "ACPI MADT and FADT are read at their declared length with only the start address range-checked",
+  "component": "x86_64 ACPI table parsers",
+  "claim": "The candidate said the MADT and FADT parsers use directmap, which checks only the start address, instead of mapped_table that checks the whole declared span as the DMAR parser does.",
+  "location": "kernel:src/arch/x86_64/acpi/parser/madt/parse.rs:28-37; kernel:src/arch/x86_64/acpi/parser/fadt.rs:32-47; kernel:src/arch/x86_64/acpi/parser/phys.rs:22-37",
+  "affected": {
+    "release": true,
+    "main": false,
+    "main_checked": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "why_not_a_finding": "The observation is true at the commit. The MADT is sliced at min(length, 1 MiB) after a start-only check (kernel:src/arch/x86_64/acpi/parser/madt/parse.rs:29-37), and the FADT is copied at min(length, 1024) (kernel:src/arch/x86_64/acpi/parser/fadt.rs:33-45), while DMAR uses mapped_table (kernel:src/arch/x86_64/acpi/parser/other/dmar.rs:29). It has no security effect. Only firmware or a hypervisor writes the table pointers and lengths, and that party already controls the machine; the registry is filled once at boot (kernel:src/arch/x86_64/acpi/parser/init.rs:29-83). The loader maps the full 256 GiB window (kernel:nonos-bootloader/src/paging/map_directmap.rs:29-37), so a fault needs the span to cross that top. It is a robustness note worth fixing by routing both parsers through mapped_table.",
+  "routes_tried": [
+    "Checked whether the root table walker validates each entry span: only the start (kernel:src/arch/x86_64/acpi/parser/root_xsdt.rs:44-49).",
+    "Checked whether a fault is possible below 256 GiB: no, the loader maps the whole window.",
+    "Looked for a lower-privileged party that sets the addresses: none.",
+    "Checked status and published records for a duplicate: none."
+  ],
+  "evidence": {
+    "checked_independently": true,
+    "steps": [
+      "A separate reviewer read the cited code at the release commit and traced callers and entry paths by code reading.",
+      "Nothing was built or run for this check; no boot, no emulator, no test harness."
+    ]
+  },
+  "dates": {
+    "reported": "2026-12-03",
+    "closed": "2026-12-03"
+  }
+}

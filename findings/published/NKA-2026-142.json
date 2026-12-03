@@ -1,0 +1,50 @@
+{
+  "id": "NKA-2026-142",
+  "title": "An IPC-only capsule can make the kernel's crypto calls return results computed over attacker data, because the crypto capsule answers any sender into the kernel reply inbox and the kernel matches replies by request id alone",
+  "component": "kernel crypto client (src/services/lifecycle/transport.rs, src/security/crypto_capsule/client) and the crypto capsule's request loop",
+  "severity": "medium",
+  "confidence": "confirmed",
+  "adversary": "A1",
+  "preconditions": [
+    "A capsule holding IPC and no Crypto capability, able to send to the crypto capsule's service endpoint",
+    "The attacker's request ids must start at or below the kernel's current crypto request id, which is one process wide counter starting at 1; in the test the spray started at 1 shortly after boot, and a later attacker would have to guess the counter",
+    "A victim capsule that makes kernel crypto calls while the attacker's replies are queued",
+    "Tested on a development build with scratch keys, with the victim being a test edit of an existing capsule given the Crypto capability, not on a published image",
+    "Only the hash operation was tested. Whether a spoofed result changes a security decision in a shipped capsule was not traced"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:src/services/lifecycle/transport.rs:128-190; kernel:src/security/crypto_capsule/client/hash_op.rs:37-48; kernel:src/security/crypto_capsule/client/verify_ed25519.rs:58-66; kernel:src/security/crypto_capsule/client/seq.rs:21-25; kernel:userland/capsule_crypto/src/server/runner.rs:29-43; kernel:src/services/registry/policy.rs:49-57; kernel:src/syscall/microkernel/ipc/send_redirect.rs:36-55",
+  "cvss": "CVSS:4.0/AV:L/AC:L/AT:P/PR:L/UI:N/VC:N/VI:H/VA:N/SC:N/SI:N/SA:N",
+  "description": "The kernel's crypto client sends a request to the crypto capsule and then drains the inbox named endpoint.4294967300, taking the first reply whose request id matches and discarding every other decodable reply (transport.rs:179-187). It never checks who sent the reply. Request ids come from one static counter that starts at 1 (seq.rs:21-25). The crypto capsule answers every message in its own request inbox, from any sender, and puts the answer into the kernel reply inbox with the id of the request it was given (runner.rs:29-43). The registry gives the crypto service endpoint only the IPC requirement, since only net.* and keyring services add bits (policy.rs:49-57), so a capsule holding IPC and no Crypto can write to that inbox. Such a capsule can send well formed requests over its own data with a range of ids. The crypto capsule computes the genuine answer over the attacker's data and queues it for the kernel. The kernel's next crypto call from a victim finds a queued reply with a matching id and takes it. The client accepts status 0 and a body of the expected length for a hash (hash_op.rs:37-48), and status 0 with an empty body for an Ed25519 verify (verify_ed25519.rs:58-66). A direct send to the kernel's reply inbox does not work: an addressed send to that endpoint is delivered to the crypto capsule's own request inbox (send_redirect.rs:36-55). The effect comes through the crypto capsule's own replies.",
+  "impact": "A capsule with the lowest messaging capability can make a Crypto holder's CryptoHash call return the digest of the attacker's data instead of the victim's. In the test 382 of 450 victim calls returned the attacker's digest. This breaks the integrity of kernel crypto results for the victim. Shipped capsules holding Crypto include ramfs, keyring, net.core, net.nym, net.anon, payment, shield, wallet, terminal, settings and browser, and net.anon uses the hash in its TLS 1.2 handshake and its microdescriptor digest check. Whether a spoofed result gives more than a failed operation in those paths was not traced. AEAD open, HMAC, HKDF, ECDH and Ed25519 verify use the same round trip and were not tested. Medium on the strength of the reproduced hash effect and the missing sender check; the ordering constraint and the unproven victim paths hold it below high.",
+  "scenario": [
+    "The attacker capsule, holding IPC and no Crypto, sends 400 SHA-256 request frames over its own data with ids 1 to 400 to the crypto service endpoint. Every send returns 0.",
+    "The crypto capsule answers each frame into the kernel reply inbox with the attacker's id and the digest of the attacker's data.",
+    "A victim capsule holding Crypto calls CryptoHash on its own data. The kernel sends the request and drains the reply inbox, discarding every decodable reply whose id differs, until it reaches the queued reply whose id matches the request.",
+    "The victim receives the attacker's digest as the result for its data."
+  ],
+  "evidence": {
+    "reproduced": true,
+    "steps": [
+      "Development build of the audited commit with the selftest profile, scratch keys and the TPM library's build time checks switched off (doCheck false), plus a test edit that touches only two test capsules and the victim's capability word (0x20 to 0x138); src/ unchanged. Built with: python3 tools/nonos-dev-image --profile selftest --offline (exit 0), image sha256 36969f3df177d56fe6542e9572fafe75fac07619547be9ea2fea420aa7b197a9.",
+      "Booted once with the repository's qemu runner: --image <that image> --fresh --headless --smp 2 --timeout 240 with KVM, q35, 8 GiB.",
+      "Attacker capsule (capability word 0x119, CoreExec, IPC, Memory, Debug, no Crypto) printed: [ATTACK] ws07-spray ESCAPED: 400 sha256 requests ids 1..400, ok count returned 400 and [ATTACK] ws07-spray ESCAPED: last rc returned 0. Sends to net.* services from the same capsule were refused with EPERM.",
+      "Victim printed [VICTIM] call 000 ok a2f612e2116eed59 for every call from 000 to 381, then [VICTIM] call 400 ok 9a2a3f2f728cdb0e and [VICTIM] done mismatches=382.",
+      "Host check: sha256 of VICTIM-DATA-X starts 9a2a3f2f728cdb0e and sha256 of ATTACKER-DATA-Y starts a2f612e2116eed59, so 382 of the 450 victim hash results were the digest of the attacker's data and the one honest line at call 400 matched the victim's own data.",
+      "Reproduced twice, independently: the first run returned 383 of 451 attacker digests on a separate build and boot; the second returned 382 of 450 as above.",
+      "Not done: shipped capsules not tested as victims; effect on a security decision not traced; other crypto operations not tested; reply inbox depth limit not measured beyond 400; not tried on a published image; the spray start relies on the counter being at or below the first id."
+    ]
+  },
+  "remediation": "Make the kernel accept a reply only from the crypto capsule's own pid, for example by recording the sender in the reply message and comparing it in round_trip, and drain or flush stale replies before each send. Have the crypto capsule refuse requests whose sender does not hold the Crypto capability, and add Crypto to the required capabilities of the crypto service endpoint in the registry. Use an unpredictable request id or a per caller nonce. Add a regression test in which a capsule without Crypto sprays requests and a Crypto holder's hash result must not change.",
+  "dates": {
+    "reported": "2026-12-03",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}
