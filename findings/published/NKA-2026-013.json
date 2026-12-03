@@ -1,0 +1,42 @@
+{
+  "id": "NKA-2026-013",
+  "title": "Data-volume sectors have no freshness binding: a stale sector at the same LBA authenticates, and blockfs digests are self-only",
+  "component": "kernel fs cryptoblock and blockfs",
+  "severity": "low",
+  "confidence": "supported",
+  "adversary": "A3",
+  "preconditions": [
+    "Write access to the disk while the machine is off and a copy of the same disk from an earlier time",
+    "Restore works only while the PCR state (release, loader) matches the one that wrote the copy, since the volume key is TPM-derived from PCRs"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:src/fs/cryptoblock/seal.rs:23-41; kernel:src/fs/cryptoblock/sector_open.rs:35-53; kernel:src/fs/cryptoblock/epoch.rs; kernel:src/fs/blockfs/serialize_node.rs:40; kernel:src/fs/blockfs/child_node.rs:32; kernel:src/fs/blockfs/ring_pick.rs:37-56; kernel:src/fs/blockfs/commit.rs:27-28",
+  "cvss": "CVSS:4.0/AV:P/AC:L/AT:N/PR:L/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N",
+  "description": "Each 512-byte sector is ChaCha20-Poly1305 with AAD = prefix || LBA under one volume key. Nothing binds a write counter, generation or tree root, so an older ciphertext at the same LBA opens. Node and header digests are BLAKE3 over the node's own bytes (children carry digest zero, so no Merkle binding), and mount takes the newest header generation found on disk, which is not anchored outside the disk. The project documents rollback for whole copies (protections-and-limits row 'Putting back an older copy'); the mixed or partial restore case is not stated.",
+  "impact": "Integrity of stored state: files or index blocks revert, or old and new blocks mix. No confidentiality effect. Which user files benefit an attacker was not traced.",
+  "scenario": [
+    "Attacker images the disk at t0 and lets the user write.",
+    "With the machine off, writes chosen t0 sectors back at the same LBAs.",
+    "Boot on the same release: restored sectors pass their tags and the volume mounts the older or mixed state."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "Primitive reproduced on host by worker and refuter session D with the kernel's own seal/open compiled by #[path]: stale sector at same LBA opens true; moved LBA, flipped bit, other key all false (refutations/ws07-c1.md).",
+      "NOT run: a booted kernel with a real volume; the mixed-state behaviour of blockfs is by code reading only.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Bind a monotonic generation anchored in a TPM NV counter into the AAD, or add a Merkle root over the tree; otherwise state offline rollback and partial restore as a design limit in the threat model.",
+  "dates": {
+    "reported": "2026-11-18",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

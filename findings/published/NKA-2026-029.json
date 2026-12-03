@@ -1,0 +1,39 @@
+{
+  "id": "NKA-2026-029",
+  "severity": "informational",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-11-19",
+    "published": "2026-12-03"
+  },
+  "title": "Rfc6979 Lean theorems hold for any function and say nothing about nonce distinctness",
+  "component": "kernel verification/lean/Nonos/CryptoRfc6979.lean",
+  "confidence": "supported",
+  "adversary": "A4",
+  "preconditions": [
+    "A reader relying on the proof corpus for ECDSA nonce safety"
+  ],
+  "location": "kernel:verification/lean/Nonos/CryptoRfc6979.lean:11-16,23,27-39; kernel:verification/lean/Nonos/AxiomProfile.lean",
+  "description": "nonce is an opaque Nat->Nat->Nat; the three theorems are rfl or function congruence, true of every function. The header says determinism plus distinctness is the safety property, but no theorem states that distinct messages give distinct nonces or ties nonce to the signing code. distinct_nonce_distinct_msg states the trivial converse.",
+  "impact": "Overstated proof claim. No runtime effect; nonce safety rests on the code, not on this theorem.",
+  "scenario": [
+    "A reader counts this module as a nonce-safety proof."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "Refuter read the proof terms (refutations/ws11-c1.md); a Lean run was not needed for the conclusion and was not repeated.",
+      "NOT done: REFINEMENT.md coverage of the module checked only as absent.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "State the model-only scope in the header and REFINEMENT.md, or prove a distinctness statement against the HMAC-DRBG model.",
+  "status": "open"
+}

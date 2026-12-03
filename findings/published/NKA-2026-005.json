@@ -1,0 +1,40 @@
+{
+  "id": "NKA-2026-005",
+  "title": "MkCapCheck returns any process's capability bits to any valid token, bypassing the ProcStat redaction",
+  "component": "kernel syscall capability",
+  "severity": "informational",
+  "confidence": "supported",
+  "adversary": "A1",
+  "preconditions": [
+    "Any capsule with a valid token"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:src/syscall/contract/cap_table/mk.rs:23-40; kernel:src/syscall/microkernel/capability/handlers.rs:95-101; kernel:src/syscall/microkernel/procstat_redact.rs:9-45",
+  "cvss": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "description": "MkProcStat zeroes other processes' cap words unless the caller holds AttestRead or ProcessControl. MkCapCheck takes a target pid and mask with no such test, so single-bit probes rebuild every cap word.",
+  "impact": "Reconnaissance of the capability map; no write effect. Behaviour documented by the project and mostly public data; a fix limiting to own pid would break drivers.",
+  "scenario": [
+    "Get pids from MkProcStat.",
+    "Call MkCapCheck per pid and bit."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "Traced in code, refuter agreed at Informational (refutations/ws03-c1.md).",
+      "NOT run: nothing booted.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Apply the procstat_redact test to MkCapCheck for foreign pids, with an exception for drivers that need it.",
+  "dates": {
+    "reported": "2026-11-17",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

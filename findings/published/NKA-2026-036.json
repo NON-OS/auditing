@@ -1,0 +1,39 @@
+{
+  "id": "NKA-2026-036",
+  "severity": "informational",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-11-19",
+    "published": "2026-12-03"
+  },
+  "title": "Crypto.lean and Authorization.lean theorems restate their own definitions; Authorization is listed as refined at level 1",
+  "component": "kernel verification/lean/Nonos/Crypto.lean, Authorization.lean, REFINEMENT.md",
+  "confidence": "supported",
+  "adversary": "A4",
+  "preconditions": [
+    "A reader taking the theorems as proof about the tag compare or the capability gate"
+  ],
+  "location": "kernel:verification/lean/Nonos/Crypto.lean:21-45; kernel:verification/lean/Nonos/Authorization.lean; kernel:verification/lean/REFINEMENT.md:29; kernel:verification/extraction/lean/NonosExtraction/Refinement.lean:26; kernel:verification/lean/Nonos/Capability.lean:20-28",
+  "description": "Accepts is defined as equality and acceptance_iff_equal is Iff.rfl; Allowed is defined as Grants and allowed_iff_grants is Iff.rfl, with docstrings saying 'no other path to acceptance'. Neither module is bound to the kernel gate. REFINEMENT.md lists Authorization at level 1, but Refinement.lean refines Nonos.Capability, a different definition.",
+  "impact": "Overstated proof claim; no runtime effect.",
+  "scenario": [
+    "A reader taking the theorems as proof about the tag compare or the capability gate"
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "Read the proof terms and the refinement files; searched for any file that refines Nonos.Authorization (none found).",
+      "NOT done: No Lean build rerun.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Scope the docstrings and REFINEMENT.md, or bind the modules to the code.",
+  "status": "open"
+}

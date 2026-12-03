@@ -1,0 +1,39 @@
+{
+  "id": "NKA-2026-035",
+  "severity": "informational",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-11-19",
+    "published": "2026-12-03"
+  },
+  "title": "Thirty Kani harnesses, including all crypto constant-time ones, run in no CI job; STATUS.md says there is no CI gate",
+  "component": "kernel .github/workflows/verify.yml; verification/STATUS.md",
+  "confidence": "supported",
+  "adversary": "A4",
+  "preconditions": [
+    "A reader taking the 115-harness count as CI-enforced"
+  ],
+  "location": "kernel:.github/workflows/verify.yml:66-77,98-126; kernel:verification/STATUS.md:61-67,147; kernel:userland/fs_proofs/src/kani_proofs.rs:30-38,98-135; kernel:verification/evidence/collect-evidence.sh:107-108",
+  "description": "The count of 115 harnesses under userland reproduces (120 repo-wide). Thirty are in crates no verify.yml job names: crypto_proofs (3, the constant-time ones), nonos_mac 6, nox broker/license/receipt 9, shield_core 8, bt_usb 2, stark 2. STATUS.md says Kani and Verus have no CI gate while verify.yml defines the jobs, and records results for 14 harnesses. The fs_proofs normalize harness covers 2 bytes over a 3-symbol alphabet; STATUS.md calls it bounded hostile path bytes.",
+  "impact": "Wording and consistency gap. The crypto paths are the least CI-covered part of the Kani set. No harness is shown to fail.",
+  "scenario": [
+    "A reader taking the 115-harness count as CI-enforced"
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "Counted #[kani::proof] with the project's own rule and compared per crate against the CI job lists (two independent counts).",
+      "NOT done: Kani was not run; branch-protection settings are not visible.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Add the 30 harnesses to CI, reconcile STATUS.md, state the fs_proofs bounds.",
+  "status": "open"
+}

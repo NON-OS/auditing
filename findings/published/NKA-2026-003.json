@@ -1,0 +1,43 @@
+{
+  "id": "NKA-2026-003",
+  "title": "nsh role table, its anchor and revocations live in the shared file store; any FileSystem holder can replace them",
+  "component": "nsh.attest, nsh.front, nsh_roles, vfs",
+  "severity": "low",
+  "confidence": "supported",
+  "adversary": "A1",
+  "preconditions": [
+    "Hostile capsule holding FileSystem (several shipped capsules do)",
+    "Image that includes nonos-server (standard and server profiles)",
+    "TCP 2222 reachable"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:userland/capsule_nsh_attest/src/records.rs:28-63; kernel:userland/nsh_roles/src/policy/verify.rs:35-58; kernel:userland/capsule_vfs/src/server/fs_gate.rs:36-48; kernel:userland/capsule_vfs/src/server/fs_gate/guard.rs:19; kernel:userland/capsule_vfs/src/store/fdtable/unlink.rs:21-30; kernel:userland/capsule_nsh_front/src/marks.rs:34-49",
+  "cvss": "CVSS:4.0/AV:N/AC:H/AT:P/PR:L/UI:N/VC:L/VI:L/VA:L/SC:N/SI:N/SA:N",
+  "description": "The table verifies against the anchor key id stored beside it, and takes the public key from the table itself, so a table plus anchor file chosen by an attacker is self-certifying. vfs does not guard /nonos/nsh, and unlink has no owner check. Nothing ties the table's fleet to the enrolment certificate.",
+  "impact": "An attacker capsule can obtain an nsh login with a key it chose, lock out the real table (high serial) or delete revocations. The shell reached is small (process table, memory, services, attestation status, ICMP).",
+  "scenario": [
+    "Capsule unlinks and re-creates /nonos/nsh/roles, roles.anchor, revocations with its own signed table.",
+    "nsh.attest serves them to nsh.front on the next connection.",
+    "Attacker logs in over TCP 2222."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "Traced in code, refuter agreed (refutations/ws08-c3.md).",
+      "NOT run: no boot, no live login, untested whether an amnesic boot limits persistence.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Pin the anchor in the enrolment certificate or sealed state, or guard /nonos/nsh in fs_gate to nsh.attest.",
+  "dates": {
+    "reported": "2026-11-17",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

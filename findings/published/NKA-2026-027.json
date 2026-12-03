@@ -1,0 +1,40 @@
+{
+  "id": "NKA-2026-027",
+  "severity": "informational",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-11-19",
+    "published": "2026-12-03"
+  },
+  "title": "MkCapsuleVerify is a hand-synced copy of the spawn gate and has drifted",
+  "component": "kernel src/syscall/microkernel/capsule_verify",
+  "confidence": "supported",
+  "adversary": "A1",
+  "preconditions": [
+    "Caller holds CoreExec, IPC, Memory (ambient caps of a native capsule)"
+  ],
+  "location": "kernel:src/syscall/microkernel/capsule_verify/verify.rs:16-25,44-78; kernel:src/syscall/microkernel/capsule_verify/gate.rs:30-33; kernel:src/syscall/microkernel/capsule_verify/summary.rs:31-33; kernel:src/kernel_core/process_spawn/capsule_spawn/runner/preflight.rs:29-88; kernel:src/kernel_core/process_spawn/capsule_spawn/runner/publisher_gate.rs:27-33; kernel:src/process/foreign/seal/absorb.rs:71-75",
+  "description": "The verify syscall mirrors the spawn preflight by hand (verify.rs says so). It grants required|optional caps, skips the image ceiling and the publisher name rules, and folds the measurement into the caller's family seal without recording the proving authority.",
+  "impact": "The syscall can answer ok for an artefact that spawn then refuses (fails closed), so a consent screen can be inaccurate. A later tightening of preflight must be repeated by hand. No privilege gain found.",
+  "scenario": [
+    "A caller submits an artefact whose caps exceed the image ceiling.",
+    "MkCapsuleVerify answers ok; spawn refuses."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "Code read by worker and refuter (refutations/ws02-c4.md, R-1119-0605): both chains diffed.",
+      "NOT run: no booted call.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Call one function from both paths, or add a host test that runs both on the same corpus.",
+  "status": "open"
+}

@@ -1,0 +1,42 @@
+{
+  "id": "NKA-2026-019",
+  "title": "cut-release green gate reads one page of check runs, ignores unfinished runs, and force-moves tags",
+  "component": "kernel .github/workflows/cut-release.yml, release.yml",
+  "severity": "informational",
+  "confidence": "supported",
+  "adversary": "A4",
+  "preconditions": [
+    "Repository write access (dispatch rights)",
+    "Later gates in release.yml partly cover the same ground"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:.github/workflows/cut-release.yml:36,44-64; kernel:.github/workflows/ci.yml:26-106; kernel:.github/workflows/release.yml:10-12,25-84,110-113",
+  "cvss": "CVSS:4.0/AV:N/AC:L/AT:N/PR:H/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N",
+  "description": "The gate runs `gh api .../check-runs` without --paginate (default 30 per page); a static count puts ci.yml at about 34 jobs. The jq filter keeps only completed runs (.conclusion != null), so queued or in-progress runs and a commit with zero runs count as green. The tag step uses git tag -f and push --force for any ref input, and inputs are interpolated into the shell text. release.yml reruns build, trust-chain and adversarial gates on the tag but not isolation, aarch64, every-arch or trust-ledger, and the sealed image is uploaded by hand afterwards.",
+  "impact": "A mistake guard, not an adversary barrier: only a writer can dispatch, and a writer has other routes. A release tag could point at a commit with an unseen failing check. Tag protection rules unknown.",
+  "scenario": [
+    "Maintainer dispatches cut-release for a ref with more than 30 check runs or runs still queued.",
+    "Gate counts failures on page 1 of completed runs only and passes.",
+    "Tag is created or moved by force."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "Static reading by worker and refuter session F (refutations/ws10-c2.md; line numbers corrected there).",
+      "NOT run: no GitHub run; the one unauthenticated API call hit a rate limit; the 30-per-page default is GitHub documented behaviour, not tested.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Use --paginate, count in-progress and queued runs as not green, refuse to move an existing tag without an explicit flag, and pass inputs through env variables, not shell interpolation.",
+  "dates": {
+    "reported": "2026-11-18",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

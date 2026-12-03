@@ -1,0 +1,39 @@
+{
+  "id": "NKA-2026-037",
+  "severity": "informational",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-11-19",
+    "published": "2026-12-03"
+  },
+  "title": "Headline verification pages say more than the proofs, and the counts disagree between documents",
+  "component": "kernel verification/MAP.md, README.md, EVIDENCE.json",
+  "confidence": "supported",
+  "adversary": "A4",
+  "preconditions": [
+    "A reader relying on the summary pages"
+  ],
+  "location": "kernel:verification/MAP.md:3-6,13-17,25-33,63-64,79; kernel:verification/verus/README.md:33-36; kernel:verification/lean/REFINEMENT.md:14-23,72-75; kernel:README.md:369-371,386-393; kernel:verification/evidence/EVIDENCE.json",
+  "description": "MAP.md says the real Rust satisfies the Lean statements and that every row is machine-checked, and lists Capabilities, IPC length gate and Paging as Verus on the implementation. The Verus README says its crate includes no kernel file and drift is not caught; REFINEMENT.md says level 3 has no mechanical tie ('binding pending'). The Cryptography row lists tests under 'what is proven'. README says 1,503 theorems and 222 proof crates as 'the figures in EVIDENCE.json'; EVIDENCE.json says 1604 and 232, and the tree matches EVIDENCE. The Secure/NonInterference machine in verification/lean has an abstract dmaMap step and no entry in REFINEMENT.md, while README says theorems speak about the shipped code.",
+  "impact": "Document-versus-document contradictions in public claims; no property is shown to fail.",
+  "scenario": [
+    "A reader relying on the summary pages"
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "Read each cited passage; counted theorems (1604 with '^theorem ') and proof crates (232) in two independent runs.",
+      "NOT done: Website text not fetched.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Reconcile the pages: state which rows are tied to the code and which are model-only; regenerate README figures from EVIDENCE.json.",
+  "status": "open"
+}

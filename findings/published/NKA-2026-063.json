@@ -1,0 +1,41 @@
+{
+  "title": "Capability delegation, multisig, resource-token and chain verifiers have no caller; internals documentation describes them as live",
+  "component": "kernel src/capabilities (delegation, multisig, resource, chain), documentation",
+  "severity": "informational",
+  "confidence": "supported",
+  "adversary": "A4",
+  "preconditions": [
+    "None for an attacker; documentation-versus-code gap"
+  ],
+  "location": "kernel:src/capabilities/delegation/verify.rs:24,35,55; kernel:src/capabilities/multisig/verify.rs:39,49; kernel:src/capabilities/resource/verify.rs:24,33; kernel:src/capabilities/chain/verify_caps.rs:27,48; kernel:src/crypto/application/nonos_signing.rs:57,85; kernel:src/memory/unified/system.rs:37; kernel:src/security/kernel_attest.rs:38; kernel:docs/internals/capabilities.md:3,23",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "description": "A word-boundary grep over src, nonos-bootloader and userland (worker), repeated across the whole repository without .md files by the refuter, finds no call of verify_delegation (and _strict, _standalone), verify_multisig (_strict), verify_resource_token (_strict), verify_chain_capability, verify_all_capabilities, verify_manifest_signature, verify_all_memory_integrity, the kernel verify_stack_canary or verify_kernel_self_attestation. Every other hit is the definition, a pub use re-export (kernel:src/capabilities/mod.rs:41-61, kernel:src/syscall/caps/mod.rs:31-35, kernel:src/memory/mod.rs:80, kernel:src/security/mod.rs:100), a baseline listing, or a different function of the same name in the bootloader. The refuter found no glob import, macro-built identifier or userland reference. The documentation says tokens, delegation chains, multisig tokens and resource/quota tokens exist (docs/internals/capabilities.md:3,23). The project's own scripts/check_unenforced.py already lists these names as controls that exist and do not run. Per-syscall capability checks do run through Capability::resolve and are not in question here.",
+  "impact": "A documented authorization mechanism does not run. No bypass was shown: nothing consumes delegated or multisig tokens, so the likely reading is dead code and a documentation gap.",
+  "scenario": [
+    "A reader or integrator relies on the documented delegation or multisig token behaviour.",
+    "No code path accepts such a token, so the assumed control does not exist."
+  ],
+  "evidence": {
+    "reproduced": true,
+    "steps": [
+      "grep and git grep by name over the tree by two sessions; check_unenforced.py --list rerun by the refuter (74 entries on this checkout, all c14 names present).",
+      "NOT run: cargo expand or a compiler dead-code pass; nothing booted; capsules' own copies of similar code were not traced. The worker's list of 80 differs from the refuter's 74; the claim is unaffected.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Either wire the verifiers into the admission and syscall paths or mark them as not enforced in docs/internals/capabilities.md.",
+  "id": "NKA-2026-063",
+  "affected": {
+    "release": true,
+    "main": false,
+    "main_checked": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-11-30",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

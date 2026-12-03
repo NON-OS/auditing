@@ -1,0 +1,41 @@
+{
+  "id": "NKA-2026-024",
+  "title": "STARK enrolment and local-sign limit cover required capabilities only; optional capabilities rest on the manifest signature, while the website and one doc sentence say the proof covers what the capsule holds",
+  "component": "kernel capsule_attest, capsule_manifest verify, preflight",
+  "severity": "informational",
+  "confidence": "supported",
+  "adversary": "A4",
+  "preconditions": [
+    "Publisher certificate with a ceiling above ambient (vendor-issued) or a locally enrolled root"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:src/kernel_core/process_spawn/capsule_spawn/runner/preflight.rs:68-83; kernel:src/security/capsule_manifest/verify/caps_bits.rs:25-47; kernel:src/security/capsule_attest/path.rs:69; kernel:src/security/local_build/sign.rs:27-34; kernel:src/kernel_core/process_spawn/capsule_spawn/runner/preflighted.rs:52-55; kernel:src/userspace/capsule_linux/role_spawn.rs:49; kernel:docs/security/stark-attestation.md:16,98-109",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N",
+  "description": "The policy leaf is (BLAKE3 of image, required caps, epoch). The installed word is required | (optional & granted), so optional bits are outside the proof. 108 of 168 committed capsules declare optional caps (106 Debug; linux Network, LocalSign, StreamImport). The attestation registry records the full installed word under the proving authority. A grant outside the manifest is refused, not intersected. The in-tree docs state the leaf covers required caps; the sentence 'so a capsule enrolled with one set of rights does not open with another' and the website claims (C-001, C-005; 'held only if proved') overstate it.",
+  "impact": "Claims accuracy plus a receipt that says more than the proof covered. Optional bits stay inside the publisher-signed manifest and certificate ceiling; no escalation found.",
+  "scenario": [
+    "A capsule is enrolled with required caps R.",
+    "A spawn site grants optional caps O within the manifest.",
+    "The capsule runs with R|O although the proof binds only R."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "Code read by worker (ws02-c2, ws13-c1) and two refuters (refutations/ws02-c2.md, ws13-c1.md); transcript slots compared with manifests: slot caps equal required caps for 168/168.",
+      "NOT run: nothing booted.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Put the full installed word (or both words) in the leaf context, or state in docs and on the website that optional caps rest on the manifest signature and the ceiling.",
+  "dates": {
+    "reported": "2026-11-18",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

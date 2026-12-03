@@ -1,0 +1,43 @@
+{
+  "id": "NKA-2026-010",
+  "title": "nsh.front serves one connection at a time with a per-connection 30 s handshake bound and no per-source limit, so one source can hold the login slot",
+  "component": "userland capsule_nsh_front, capsule_net_core listeners",
+  "severity": "medium",
+  "confidence": "supported",
+  "adversary": "A2",
+  "preconditions": [
+    "Server-profile image (nonos-server) with nsh.front listening on TCP 2222 on a Direct route",
+    "Network reach to the port from one source",
+    "Weakest link unverified: that a full backlog resets legitimate SYNs (arm.rs comment, smoltcp 0.11 behaviour not read)"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:userland/capsule_nsh_front/src/limits.rs:22; kernel:userland/capsule_nsh_front/src/turn_away.rs:31; kernel:userland/capsule_nsh_front/src/session.rs:60-131; kernel:userland/capsule_net_core/src/listeners.rs:35-37; kernel:userland/nsh_server/src/server/tick.rs:29-35; kernel:userland/capsule_net_core/src/server/handlers/tcp/connect/liveness.rs:30-42",
+  "cvss": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N",
+  "description": "The 30 s HANDSHAKE_MS bounds one connection, not a source. While a session runs, newcomers are drained one per 250 ms and told BUSY; the listener backlog is 4; accept takes the oldest ready connection. An attacker keeping four established idle connections queued from one address (refill about 4 per second, no spoofing) keeps its own connections at the head, each holding the slot 30 s before ClientHello is sent. TCP keep-alive (75 s, timeout 300 s) lets queued idle connections persist while the peer ACKs. Each accepted connection also triggers nsh.attest key fetch and role-store verification before the peer says anything.",
+  "impact": "Availability of nsh remote login only, for as long as the attack runs. No kernel effect, no data effect.",
+  "scenario": [
+    "Attacker opens four idle TCP connections to port 2222 and refills as they are turned away.",
+    "The front serves attacker connections one after another, each for 30 s.",
+    "Legitimate logins find the slot busy or the backlog full."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "Code reading by worker and refuter session C (refutations/ws08-c1.md).",
+      "NOT run: no boot, no TCP test, no model of the listener queue.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Add a per-source (address) connection and handshake-time budget in net_core or nsh.front, shorten the pre-hello deadline, and keep the backlog from favouring queued idle connections (for example drop the oldest idle).",
+  "dates": {
+    "reported": "2026-11-18",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

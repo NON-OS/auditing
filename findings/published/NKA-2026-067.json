@@ -1,0 +1,41 @@
+{
+  "title": "Vendored minimp3 equals upstream ca7c706 with no provenance file and lacks two later upstream security fixes",
+  "component": "third_party/minimp3 and capsule_audio_player",
+  "severity": "informational",
+  "confidence": "supported",
+  "adversary": "A1",
+  "preconditions": [
+    "A crafted MP3 played in the audio player capsule"
+  ],
+  "location": "kernel:third_party/minimp3/minimp3.h; kernel:userland/capsule_audio_player/build.rs:22-57; kernel:userland/capsule_audio_player/src/decode/mp3.rs:51,111,149",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:N/UI:A/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "description": "third_party/minimp3/minimp3.h (1865 lines, sha256 5fb296a7...681c82c0) has no pin or provenance file. Hashing every revision of minimp3.h in lieff/minimp3, only ca7c706001331a5a8e3182ce3b3ce3b243589154 (2021-07-31) matches. Later upstream commits 19ff674 (zero workspace so no uninitialised floats reach qmf_state) and a01e51e (zero scratch.ist_pos; uninitialised read through scfsi reuse on malformed input) are absent. The decoder is compiled into capsule_audio_player (build.rs) and called on file data (decode/mp3.rs). The refuter, using a stack-paint differential because MSan could not map shadow memory, found 21 of 3320 mutated vectors differ in output for the vendored copy, 2 of 3320 with the two fixes applied, and 2 of 3320 with upstream HEAD; the two fixes are dated 2026-11-15, after the kernel commit of 2026-11-08, so the project could not have taken them at this commit.",
+  "impact": "A crafted MP3 can make the decoder use stack contents that upstream later zeroed; the effect shown is differing decoder output inside the capsule, not memory corruption or an escape. Containment is the capsule's.",
+  "scenario": [
+    "A user opens a crafted MP3 in the audio player.",
+    "The decoder reads uninitialised scratch state, so output depends on stack contents."
+  ],
+  "evidence": {
+    "reproduced": true,
+    "steps": [
+      "Provenance rerun: hash match to ca7c706 only; fix commits absent (worker and refuter). Stack-paint differential: 21/3320 vendored, 2/3320 with the fixes, 2/3320 upstream HEAD.",
+      "NOT run: a booted audio player capsule on a crafted MP3; MSan (cannot map shadow memory here); minimp3.c diff.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Re-vendor at a pinned upstream commit with a PROVENANCE file and a hash check, picking up the zeroing fixes.",
+  "id": "NKA-2026-067",
+  "affected": {
+    "release": true,
+    "main": false,
+    "main_checked": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-11-30",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

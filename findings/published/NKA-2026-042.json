@@ -1,0 +1,43 @@
+{
+  "severity": "low",
+  "cvss": "CVSS:4.0/AV:L/AC:L/AT:P/PR:H/UI:A/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N",
+  "title": "Overlapping PT_LOAD segments make the ELF loader orphan the replaced physical frames for good",
+  "component": "kernel ELF loader, page install",
+  "confidence": "supported",
+  "adversary": "A4",
+  "preconditions": [
+    "An image that passes the spawn gate (enrolled publisher capsule); no capability needed"
+  ],
+  "location": "kernel:src/elf/loader/core/load_segment/populate_page.rs:38-42; kernel:src/memory/paging/manager/mapping/install_in_asid.rs:60-71; kernel:src/elf/loader/core/load_segment/validate.rs:20-47; kernel:src/elf/loader/core/load_segment/plan.rs:42-54; kernel:src/elf/loader/core/loader/load_entry_into.rs:30-34,47-56",
+  "description": "load_entry_into loads every PT_LOAD in header order with no overlap check (validate.rs:20-47 checks sizes, W^X, alignment and file bounds only). populate_page allocates a fresh frame for every page of every segment and maps it unconditionally (populate_page.rs:38-42). When the page is already mapped, install_mapping_in_asid overwrites the leaf and reports only 'replaced' for the TLB (install_in_asid.rs:60-71); the old frame is referenced by no table and no list. The spawn path adds no limit: the image page count is a post-load statistic and the built gate only refuses an empty image. The same replace-without-free happens when the user stack is mapped over a segment placed at the stack address.",
+  "impact": "Availability: one spawn of such an image can orphan most free RAM; the loss stays after the capsule is killed, until reboot. Needs an enrolled publisher capsule, same gate and fix pass as NKA-2026-020 and NKA-2026-021.",
+  "scenario": [
+    "The author ships an image with 100 writable PT_LOAD headers, all p_vaddr = 0x200000, p_filesz = 0, p_memsz = 64 MiB.",
+    "The loader maps the first and replaces every leaf 99 times; 99 x 16384 frames are lost.",
+    "If RAM runs out part way the load fails and teardown frees only the frames still mapped."
+  ],
+  "evidence": {
+    "reproduced": true,
+    "steps": [
+      "A host harness mounting the kernel's real allocator, page install and teardown and the real ELF loader printed, for 32 PT_LOAD headers over the same 16 pages: load Ok; free frames 15927 before, 15409 after load, 15431 after teardown; 496 frames lost, equal to (k-1) x pages.",
+      "The harness was rebuilt and rerun independently with the same output.",
+      "Code reading, done twice, found no overlap or sum-of-p_memsz check under the spawn path (kernel:src/kernel_core/process_spawn/capsule_spawn/runner/install/load_elf_into_pid.rs:23-44,57-113; runner/built_gate.rs:25-30), and no page-install path that frees a replaced leaf.",
+      "NOT done: no booted kernel, no run through the spawn gate, no user-stack-over-segment variant.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Reject an image whose PT_LOAD page spans overlap, or have populate_page refuse a page that already translates. Bound the sum of p_memsz. Make install_mapping_in_asid return the replaced frame so the caller frees it.",
+  "id": "NKA-2026-042",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-11-20",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

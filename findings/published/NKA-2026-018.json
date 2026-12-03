@@ -1,0 +1,42 @@
+{
+  "id": "NKA-2026-018",
+  "title": "On a CPU without SMEP, SMAP or UMIP the kernel boots to the full desktop and only prints a warning",
+  "component": "kernel src/memory/mmu protect report, boot policy",
+  "severity": "informational",
+  "confidence": "supported",
+  "adversary": "A5",
+  "preconditions": [
+    "Hosted tenant or hypervisor that hides CPUID bits, or a pre-Broadwell CPU",
+    "Outside the project's current threat model (A5)"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:src/memory/mmu/mmu/protect/report.rs:36; kernel:docs/security/capsule-isolation-address-spaces.md:26-29; kernel:docs/security/protections-and-limits-how-to-read.md:21",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "description": "When CPUID does not report SMEP, SMAP or UMIP the kernel prints '[CPU-PROT] WARNING kernel is not fully protected from user pages' and continues; nothing stops the boot or capsule launch. The docs state protection applies 'where CPUID reports them'.",
+  "impact": "Any later kernel bug that follows a capsule pointer or executes user text is not stopped by hardware in that configuration. No standalone chain found; documented behaviour. Owner question: should Standard or Hardened profiles refuse capsules rather than warn.",
+  "scenario": [
+    "Run the image on a vCPU model that hides SMEP, SMAP and UMIP.",
+    "Kernel logs the warning and spawns capsules.",
+    "A separate kernel bug would then lack the hardware mitigation."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "Boot of the PUBLISHED v0.9.3.5 nonos.iso (sha256 18e8963918bc..., source b9c19ac, not the audited commit) under QEMU TCG with -cpu max,-smap,-smep,-umip, swtpm, OVMF: warning printed, 38 spawns, no fault (worker ws16, rerun by refuter session E, refutations/ws16-c3.md).",
+      "The code at b3dd1fa was read (report.rs:36); the audited commit's image was not booted.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "In Standard and Hardened profiles refuse to spawn untrusted capsules (or refuse boot) when SMEP or SMAP is absent, with an explicit opt-out for dev and test.",
+  "dates": {
+    "reported": "2026-11-18",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

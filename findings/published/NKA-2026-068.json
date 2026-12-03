@@ -1,0 +1,41 @@
+{
+  "title": "Loader prints Measured Boot: ACTIVE after one probe extend; a TPM with only a SHA-1 bank gives ACTIVE with no event log",
+  "component": "nonos-bootloader security check (measured boot flag)",
+  "severity": "informational",
+  "confidence": "supported",
+  "adversary": "A3",
+  "preconditions": [
+    "A TPM or hypervisor presenting only a SHA-1 PCR bank (needs control of the platform; outside the software threat model)"
+  ],
+  "location": "kernel:nonos-bootloader/src/security/init/subsystem/init.rs:37; kernel:nonos-bootloader/src/security/check/tpm.rs:21-28; kernel:nonos-bootloader/src/security/init/display/output.rs:32",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "description": "init.rs:37 sets ctx.measured_boot_active from check_measured_boot, which returns true as soon as one extend of the probe string 'NONOS:TPM:PROBE:v1' into the bootloader PCR succeeds (tpm.rs:21-28). The flag drives the 'Measured Boot: ACTIVE' banner (output.rs:32) and, by the worker's reading, the Hardened requirement in config/apply_security.rs and policy_security.rs and pipeline.rs `tpm_measured` (the refuter corrected one Maximum-versus-Hardened citation). On swtpm with only a SHA-1 bank the loader prints ACTIVE while the firmware gave no log ('TCG LOG ABSENT') and the kernel's attestation line says 'bootloader self-reported, not measured'; with sha1+sha256 or sha256 banks it says 'measured and enrolled'. The refuter reran all four bank cases on its own dev build of this commit and they reproduce; the published-image half was not rerun and that image was built from source b9c19ac, not this commit.",
+  "impact": "Two verdicts disagree: the loader's screen and its Hardened gate say measured boot is active while the kernel reports self-reported. No key opens and nothing unsigned boots because of it. The kernel does not read the loader's flag.",
+  "scenario": [
+    "A platform exposes a TPM with only a SHA-1 bank.",
+    "The loader shows ACTIVE and passes a Hardened measured-boot requirement; the kernel records the boot as self-reported."
+  ],
+  "evidence": {
+    "reproduced": true,
+    "steps": [
+      "Dev build of b3dd1fa, KVM, qemu, OVMF with TPM2 support, swtpm banks sha1 / sha1,sha256 / sha256 plus plain OVMF: ACTIVE in the sha1-only case with TCG LOG ABSENT and self-reported enrolment; INACTIVE without TCG2 (worker; refuter reran four cases).",
+      "NOT run: a Hardened loader (no production image); the published image at this commit; whether an attacker can present a SHA-1-only TPM without owning the platform. Hardened gating traced, not booted.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Decide measured-boot activity from an event log or a non-probe PCR state and keep the loader banner and the kernel verdict on one source.",
+  "id": "NKA-2026-068",
+  "affected": {
+    "release": true,
+    "main": false,
+    "main_checked": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-11-30",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

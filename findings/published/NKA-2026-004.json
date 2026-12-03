@@ -1,0 +1,42 @@
+{
+  "id": "NKA-2026-004",
+  "title": "Vault root and wifi record key use unbound machine-key labels; a Crypto plus FileSystem capsule can open the wallet blob without the keyring",
+  "component": "kernel crypto machine_key, nonos_vault, keyring vault_gate",
+  "severity": "informational",
+  "confidence": "supported",
+  "adversary": "A1",
+  "preconditions": [
+    "Capsule holding Crypto and FileSystem (terminal, settings, linux, net_core, audio_player and others)",
+    "Boot with a TPM"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:src/syscall/dispatch/crypto/machine_key.rs:35-60; kernel:src/security/tpm/machine_key/bound_label.rs:29-46; kernel:userland/nonos_vault/src/subkey.rs:31-40; kernel:userland/capsule_wallet_nonos/src/wallet/vault/path.rs:23; kernel:userland/capsule_vfs/src/server/fs_gate/guard.rs:30",
+  "cvss": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "description": "Any Crypto holder obtains the same 32-byte key for an unbound label such as nonos.vault.root.v1. With FileSystem it reads /data/wallet.vault and opens it. The project documents this (kernel:docs/overview/threat-model-assets.md:40-45; subkey.rs:31-35), so the finding is that keyring vault_gate is not a separation boundary.",
+  "impact": "Recovery of the wallet account secret by a compromised capsule holding both caps, bypassing the keyring. Documented limitation.",
+  "scenario": [
+    "Call CryptoMachineKey with the published label.",
+    "Read /data/wallet.vault through vfs.",
+    "Derive the record key by HKDF with the public record name and open it."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "Traced in code to the end, refuter agreed at Informational (refutations/ws03-c3.md).",
+      "NOT run: needs a TPM boot; wifi record path and screen-lock verifier write route not traced end to end.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Derive the vault root and wifi key under bound labels held only by the keyring.",
+  "dates": {
+    "reported": "2026-11-17",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

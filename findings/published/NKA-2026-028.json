@@ -1,0 +1,40 @@
+{
+  "id": "NKA-2026-028",
+  "severity": "informational",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-11-19",
+    "published": "2026-12-03"
+  },
+  "title": "Capsule revocation exists only as lists baked into the kernel image; committed lists are empty and all certs share serial 1",
+  "component": "kernel src/security/nonos_trust_anchor, nonos_id_cert, nonos-data/trust",
+  "confidence": "supported",
+  "adversary": "A4",
+  "preconditions": [
+    "A capsule or key that must be withdrawn after release"
+  ],
+  "location": "kernel:src/security/nonos_trust_anchor/schema.rs:25-27; kernel:src/security/nonos_trust_anchor/baked.rs:23; kernel:src/security/nonos_trust_anchor/decode/keys.rs:44-45; kernel:src/security/nonos_id_cert/verify/dispatch.rs:37; kernel:src/security/nonos_id_cert/verify/checks.rs:30-35; kernel:src/kernel_core/process_spawn/capsule_spawn/from_vfs/validity_clock.rs:20-28; kernel:nonos-data/trust/policy/nonos_trust_anchor.policy.bin",
+  "description": "The trust anchor (epoch 1, 2 keys valid 2026-01-01 to 2030-01-01) has empty serial, nonos_id and publisher-key revocation lists. All 168 committed certificates carry serial 1. The only list is baked at build time. The validity window is skipped when the clock reads before 2020, and after 2030-01-01 all runtime-loaded capsules are refused.",
+  "impact": "A revocation needs a new kernel image; a serial revocation removes every capsule; per-capsule revocation is limited to 64 nonos_ids. Nothing exploitable today; it answers 'is there a working revocation path'.",
+  "scenario": [
+    "A capsule is found bad after release.",
+    "Only a rebuilt kernel carrying a revocation entry can refuse it."
+  ],
+  "evidence": {
+    "reproduced": true,
+    "steps": [
+      "Refuter parsed the anchor and the 168 certs with its own parsers written from the decoder source: epoch 1, keys 2, revocations 0/0/0, serials {1:168}, 168 distinct ids (refutations/ws02-c3.md).",
+      "NOT run: a boot; the clock-before-2020 skip was read, not exercised.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Document the baked-only model; issue distinct serials per capsule; consider a signed, rollback-protected runtime revocation list.",
+  "status": "open"
+}

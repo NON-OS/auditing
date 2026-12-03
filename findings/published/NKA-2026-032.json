@@ -1,0 +1,39 @@
+{
+  "id": "NKA-2026-032",
+  "severity": "informational",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-11-19",
+    "published": "2026-12-03"
+  },
+  "title": "Kernel-stack guard page exists but the project's security pages say it does not",
+  "component": "kernel src/kernel_core/process_spawn/kernel_stack.rs; docs/security",
+  "confidence": "supported",
+  "adversary": "A4",
+  "preconditions": [
+    "A reader relying on the limits table"
+  ],
+  "location": "kernel:src/kernel_core/process_spawn/kernel_stack.rs:44-65; kernel:src/memory/buddy_alloc/allocator/api/guarded.rs:40-67; kernel:docs/security/protections-and-limits-what-nonos-does.md:23; kernel:docs/release/0.9.3-security-limits.md:55",
+  "description": "Two documents say the kernel stack each process makes system calls on has no guard page. The code allocates it with allocate_guarded (one unmapped page below the stack) and refuses a stack whose guard translates as mapped. Every producer of a kernel stack goes through that function. The doc line predates the code change (doc last edited 2026-10-28, guard added 2026-11-07).",
+  "impact": "Documentation understates a protection; no attacker effect. Whether the guard faults on a real overrun was not tested.",
+  "scenario": [
+    "A reader relying on the limits table"
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "Read the allocator, the stack allocator and the syscall entry (stack switch via gs:PCPU_KERN_STACK); checked history of both files.",
+      "NOT done: Nothing booted; no overrun attempted.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Update the two documents to describe the guard, and add a boot-time overrun check.",
+  "status": "open"
+}

@@ -1,0 +1,42 @@
+{
+  "id": "NKA-2026-025",
+  "title": "Demand paging backs any unmapped user page, including the guard pages mmap_va promises",
+  "component": "kernel src/memory/paging/manager/faults",
+  "severity": "informational",
+  "confidence": "supported",
+  "adversary": "A1",
+  "preconditions": [
+    "Native capsule that overruns a surface or shared view"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:src/memory/paging/manager/faults/handler.rs:39-51; kernel:src/memory/paging/manager/faults/demand_refuse.rs:19-50; kernel:src/memory/paging/manager/faults/demand.rs:26-72; kernel:src/memory/paging/manager/faults/demand_cap.rs:27-34; kernel:src/process/mmap_va.rs:10-32; kernel:src/interrupts/handlers/exceptions/page_fault.rs:60-72",
+  "cvss": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "description": "A not-present data fault in a non-guest process maps a zeroed RW|USER page unless the address is in the kernel half, page 0, or the process is a foreign guest. Guard ranges reserved by reserve_guarded are not consulted; the kernel guard table holds only kernel/stack guards. Up to 4096 pages (16 MiB) per process.",
+  "impact": "A capsule that overruns a view keeps running on private zero pages instead of faulting. Loss of a documented containment property for the capsule's own memory; no cross-process write found.",
+  "scenario": [
+    "Capsule overruns a mapped view into its guard page.",
+    "Kernel maps a private zero page and retries the instruction."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "Code read by worker and refuter (refutations/ws16-c1.md).",
+      "Worker run 2 (ws16/PROGRESS.md, not rerun by a refuter): on a DEVELOPMENT build of b3dd1fa with scratch keys and a test capsule (ramfs _start edited in the copy, ws16/ws16-testcapsule.diff), three unmapped user pages were touched under QEMU TCG; serial showed '[PF] demand fill pid=0x2 va=0x200000000000/+0x1000/+0x2000 err=0x6' and the capsule continued. The primitive (any unmapped user-half page is backed on first touch) was therefore seen on a booted dev kernel.",
+      "NOT run: a surface view's guard page specifically; that a guard is filled follows from demand_refuse.rs not consulting guards (code only).",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Refuse demand fill inside ranges recorded by reserve_guarded (or register them with the guard table).",
+  "dates": {
+    "reported": "2026-11-18",
+    "updated": "2026-11-19",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

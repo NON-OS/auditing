@@ -1,0 +1,42 @@
+{
+  "id": "NKA-2026-022",
+  "title": "Lock-screen wrong-entry backoff is cleared by restoring an older sealed lock record",
+  "component": "kernel userland/capsule_keyring lock, userland/nonos_lock",
+  "severity": "low",
+  "confidence": "supported",
+  "adversary": "A3",
+  "preconditions": [
+    "Physical access: disk write while off, plus typing at the lock screen",
+    "An older copy of the sealed record made when failures was low"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:userland/nonos_lock/src/backoff.rs:17-44; kernel:userland/nonos_lock/src/record.rs:18-22,49-60; kernel:userland/capsule_keyring/src/lock/blob.rs:51-104; kernel:userland/capsule_keyring/src/lock/keeper.rs:116-123; kernel:userland/capsule_desktop_shell/src/server/lock/start.rs:27-33",
+  "cvss": "CVSS:4.0/AV:P/AC:L/AT:P/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "description": "The failure count is a field inside the 62-byte record, sealed under the machine key with a fresh nonce and no counter. load accepts any blob that opens and builds Gate::new(record.failures, now). Restoring an old blob resets the count. Documentation says the count in the record means a restart does not clear it (backoff.rs:19-20); README promises the doubling wait. A3 rollback of stored state is in the threat model.",
+  "impact": "Removes the persistent rate limit on lock-screen guesses (4 free guesses after each restore). Each guess still costs one Argon2id (64 MiB, t=3). No passphrase disclosure.",
+  "scenario": [
+    "Attacker copies the lock blob while failures=0.",
+    "Types wrong passphrases until the wait is long, powers off, writes the old blob back.",
+    "On next boot the keyring loads it and the wait is 0."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "Host run of the real nonos_lock crate by worker and refuter (refutations/ws07-c4.md): failures=12 wait 512000 ms; replayed blob (failures=0) wait 0; 4 free guesses.",
+      "NOT run: booted keyring, real sealing under a machine key, the shell's blob write path. A boot where nothing is kept, or a power cut before the shell tick, may also keep the count (not run).",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Anchor the count in a TPM NV counter or monotonic slot, or state in the docs that the rate limit does not survive rollback.",
+  "dates": {
+    "reported": "2026-11-18",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

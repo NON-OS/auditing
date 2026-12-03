@@ -1,0 +1,43 @@
+{
+  "id": "NKA-2026-045",
+  "severity": "low",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N",
+  "title": "A fault inside the panic path's CPU-stop step re-runs that step forever; the wipe and power-off are never reached",
+  "component": "kernel src/boot/panic, src/smp/panic_ipi.rs, xAPIC IPI code",
+  "adversary": "A1",
+  "preconditions": [
+    "A prior kernel fault that also damages the local APIC register mapping (xAPIC mode)",
+    "The fault recurs deterministically inside the stop-other-CPUs step"
+  ],
+  "location": "kernel:src/boot/panic/end.rs:18-20,30-43,58-66; kernel:src/boot/panic/stage.rs:46-51; kernel:src/smp/panic_ipi.rs:27-32; kernel:src/arch/x86_64/interrupt_controller/ops.rs:50-59; kernel:src/arch/x86_64/interrupt/apic/ipi_basic.rs:60-90,104-114; kernel:src/interrupts/handlers/exceptions/page_fault.rs:82-96",
+  "description": "The header of end.rs says a fault taken on the way to the wipe comes back and goes straight to the wipe. On re-entry the stage is STOPPING owned by this CPU, which maps to Next::Wipe, and wipe_and_off first calls send_panic_ipi; the stage becomes WIPING only after that call (end.rs:58-66). send_panic_ipi uses the APIC unconditionally when the halt-others path is absent or fails; in xAPIC mode the ICR idle wait reads a memory-mapped register (ipi_basic.rs:111-114). If that mapping is damaged the read faults again, the page-fault handler calls the panic path again, and the page-fault stack (IST 5) restarts at the same top, so the loop is unbounded. In x2APIC mode the same site uses WRMSR and does not fault.",
+  "impact": "Availability and zeroisation: after such a fault the machine spins writing the serial log instead of wiping RAM and powering off, so the wipe-at-fatal-fault promise is not kept in that case. No attacker route to the precondition was shown on its own.",
+  "scenario": [
+    "A kernel memory corruption unmaps or damages the local APIC register page (in the observed case, a test capsule on a development build forged page-table entries).",
+    "The kernel takes a fatal fault and enters the panic path; send_panic_ipi faults reading the ICR.",
+    "The fault re-enters the panic path at the same stage and the same step, indefinitely."
+  ],
+  "evidence": {
+    "reproduced": true,
+    "steps": [
+      "One boot of a development build of the audited commit (selftest profile, test capsule that damaged kernel mappings, QEMU TCG, one CPU): after the fatal-fault line the serial log repeated the same page fault 202,611 times with the same stack pointer, faulting address equal to the APIC base plus 0x300 (ICR low), read, not-present. Not isolated or rerun.",
+      "An independent check re-read the code path and agreed with the mechanism (stage not advanced before send_panic_ipi; IST restart explains the constant stack pointer). It did not rerun the boot and did not map the faulting instruction address to a symbol.",
+      "NOT done: no rerun of the boot; no test with an intact APIC mapping; no SMP; no x2APIC; not tested on the published release image.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Advance the stage to a third state before send_panic_ipi so a second entry skips straight to the wipe, or let Next::Wipe call the zeroising wipe directly and send the CPU-stop IPI afterwards. Regression test: inject a fault in send_panic_ipi and assert the wipe runs.",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-11-20",
+    "published": "2026-12-03"
+  },
+  "confidence": "supported",
+  "status": "open"
+}

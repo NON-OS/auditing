@@ -1,0 +1,39 @@
+{
+  "id": "NKA-2026-033",
+  "severity": "informational",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-11-19",
+    "published": "2026-12-03"
+  },
+  "title": "Stale comment in smp/cpu_id.rs: six of seven listed vectors do have swapgs trampolines",
+  "component": "kernel src/smp/cpu_id.rs",
+  "confidence": "supported",
+  "adversary": "A4",
+  "preconditions": [
+    "Maintainer relies on the comment when editing interrupt entry code"
+  ],
+  "location": "kernel:src/smp/cpu_id.rs:24-30; kernel:src/interrupts/idt/table_trampolines.rs:44-51; kernel:src/interrupts/idt/table_irqs.rs:42-48; kernel:src/arch/x86_64/asm/exceptions.S:59-75; kernel:src/interrupts/idt/table_ist.rs:28-34,50-52; kernel:src/arch/x86_64/interrupt/broker/isr.rs:39-46",
+  "description": "The comment says NMI, #NM, #MF, #VE, keyboard, mouse and int 0x80 are reachable from CPL3 with no swapgs trampoline. #NM, #MF, #VE, keyboard, mouse and int 0x80 now have swapgs trampolines. NMI still uses a plain wrapper on purpose, so for NMI the comment is accurate. Separately, broker IRQ vectors 0x81-0xC0 use plain wrappers without swapgs; they run with the user GS base when they interrupt CPL3 and are safe only because no gs-relative reader was found on their path (not proven: one wake path was not traced).",
+  "impact": "Stale comment; a hardening note for the broker IRQ path. No attacker route shown. FSGSBASE is not enabled, so user code cannot set the GS base.",
+  "scenario": [
+    "Maintainer relies on the comment when editing interrupt entry code"
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "Read the IDT tables, trampolines and the comment; grep for swapgs under src/smp/nmi.",
+      "NOT done: Nothing booted; a second IDT builder under src/arch/x86_64/idt was not shown to be unused; gs-reader reachability from broker IRQs not proven.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Correct the comment; either add swapgs trampolines to the broker IRQ vectors or add a test that no gs-relative reader is reachable from them.",
+  "status": "open"
+}

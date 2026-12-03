@@ -1,0 +1,42 @@
+{
+  "id": "NKA-2026-011",
+  "title": "MkThreadSpawn has no per-process or global thread cap; heap is the first limit and its exhaustion halts the machine",
+  "component": "kernel syscall MkThreadSpawn, process table, IPC inbox",
+  "severity": "medium",
+  "confidence": "supported",
+  "adversary": "A1",
+  "preconditions": [
+    "Hostile capsule holding the IPC capability bit (gates MkThreadSpawn)",
+    "Free heap and VMAP at attack time not measured"
+  ],
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "location": "kernel:src/syscall/microkernel/process/thread.rs:20-29; kernel:src/process/core/table/thread_spawn.rs:38-93; kernel:src/ipc/nonos_inbox/inbox.rs:54-64; kernel:src/process/core/table/build_pcb.rs:108; kernel:src/process/foreign/room.rs:17-37; kernel:src/entry/oom.rs:28-41",
+  "cvss": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N",
+  "description": "sys_thread_spawn checks only that entry and stack are in the user half, then spawn_thread allocates a pid, a PCB (inline 8 KiB io_bitmap), a 1024-slot inbox (about 96 KiB, allocated up front) and a 32 KiB guarded kernel stack. Nothing counts threads. The project caps guests (MAX_GUESTS, room.rs) because nothing counted them, but the native path never calls has_room. Heap use per thread (about 105 KiB) exceeds the VMAP stack cost, so the infallible heap likely empties before the fallible stack allocation returns ENOMEM; heap exhaustion goes to handle_oom and the fatal path. Also merges ws03-c5 (duplicate; adds O(N^2) join_group and table-clone cost).",
+  "impact": "Availability only: any IPC-holding capsule can halt the machine or starve Normal-band capsules by CPU share (round robin by pid, so thread count raises share). No confidentiality or integrity effect traced.",
+  "scenario": [
+    "Capsule loops MkThreadSpawn with a valid user entry and stack.",
+    "Each call adds about 105 KiB of kernel heap; no limit is hit.",
+    "The heap empties; the next infallible allocation reaches handle_oom and the machine powers off (or VMAP runs out first and spawn returns ENOMEM system-wide, no halt)."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "Traced by worker (ws05-c1) and refuter session C (refutations/ws05-c1.md, ws03-c5.md): gate, handler, build path, heap sizing, OOM path.",
+      "NOT run: nothing booted. Which limit is hit first (heap or VMAP) was not measured.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Cap live threads per process group and system-wide (reuse the foreign room.rs approach), allocate the inbox lazily or small for threads, and make thread-spawn heap allocations fallible.",
+  "dates": {
+    "reported": "2026-11-18",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

@@ -1,0 +1,43 @@
+{
+  "id": "NKA-2026-048",
+  "severity": "informational",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "title": "Hardened boot check treats a Platform Key larger than 2048 bytes as missing, and the 'verified' flag only means 'read and non-zero'",
+  "component": "kernel nonos-bootloader/src/security/check, enforce",
+  "adversary": "A4",
+  "preconditions": [
+    "Firmware whose PK variable exceeds 2048 bytes (a certificate over about 2004 bytes in the signature list)",
+    "Hardened or Maximum policy, or the chain check with Secure Boot on"
+  ],
+  "location": "kernel:nonos-bootloader/src/security/check/secure_boot.rs:44-61; kernel:nonos-bootloader/src/security/check/signature.rs:45-48; kernel:nonos-bootloader/src/security/init/subsystem/init.rs:32; kernel:nonos-bootloader/src/security/enforce/requirements/secureboot.rs:28-33; kernel:nonos-bootloader/src/config/policy_security.rs:31-37; kernel:nonos-bootloader/src/security/enforce/checks/chain.rs:33-36",
+  "description": "check_platform_key reads PK into a 2048-byte buffer and returns false on any error, including BUFFER_TOO_SMALL. check_signature_db handles that status as 'present'. The flag platform_key_verified is therefore true when the read succeeded and some byte is non-zero; the loader does not validate anything against PK (firmware does).",
+  "impact": "On such firmware a Hardened, Maximum or Secure-Boot-chain boot is refused with 'PlatformKey required'. The failure is closed: nothing is admitted that should be refused. The name overstates the check.",
+  "scenario": [
+    "A machine has a PK larger than 2048 bytes.",
+    "The loader's read returns BUFFER_TOO_SMALL and the flag is set false.",
+    "The enforcement step denies the boot."
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "Code read twice (author and independent check), including the uefi 0.23 get_variable error path as relied on by the db check; not run.",
+      "NOT done: no OVMF run with an enrolled large PK; no real firmware.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Treat BUFFER_TOO_SMALL as present, as the db check does, and rename the flag platform_key_present. Regression test: an OVMF variable store with a PK over 2 KiB.",
+  "confidence": "supported",
+  "affected": {
+    "release": true,
+    "main": false,
+    "main_checked": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-11-21",
+    "published": "2026-12-03"
+  },
+  "status": "open"
+}

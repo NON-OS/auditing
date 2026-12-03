@@ -1,0 +1,40 @@
+{
+  "id": "NKA-2026-034",
+  "severity": "informational",
+  "cvss": "CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+  "affected": {
+    "release": true,
+    "main": false,
+    "commits": [
+      "b3dd1fa37ce2e32e3cb2f6a462081fefede4df40"
+    ]
+  },
+  "dates": {
+    "reported": "2026-11-19",
+    "published": "2026-12-03"
+  },
+  "title": "Proof counts come from name matching: 1,174 'proven' and 533 'substantive' mean a theorem names the function",
+  "component": "kernel tools/ratchets/proven_classify.py; verification/extraction",
+  "confidence": "supported",
+  "adversary": "A4",
+  "preconditions": [
+    "A reader taking the counts as 'each function has a property proven about it'"
+  ],
+  "location": "kernel:tools/ratchets/proven_classify.py:42-56; kernel:tools/ratchets/proven_files.py:30-48; kernel:tools/ratchets/proven_statements.py:22-41; kernel:verification/extraction/extraction-scope-honestly-stated.md:8-13; kernel:verification/STATUS.md:130",
+  "description": "A function counts as proven when its last path segment appears as a word in a refinement file of its crate, and as substantive when that name appears in a theorem statement. The classifier does not read what the statement asserts. 136 functions share a leaf name with another; 22 of those share it inside one crate. In the cases checked each had its own theorem. The extraction-scope page and STATUS.md still carry older figures (978/492 and 111 theorems).",
+  "impact": "Wording gap in a public claim; the numbers reproduce. No function counted without a theorem was found.",
+  "scenario": [
+    "A reader taking the counts as 'each function has a property proven about it'"
+  ],
+  "evidence": {
+    "reproduced": false,
+    "steps": [
+      "Ran proven_functions.py --json: 1174 extracted, 1174 proven, 533 substantive, 641 trivial, 0 unproven (two independent runs).",
+      "Checked 22 same-crate leaf collisions, including is_block for x86_64 and aarch64 and ct_lt_u64.",
+      "NOT done: No audit of all 533 statements; no Lean build.",
+      "Supported by reading the code at the audited commit, not reproduced on a running build. To be evaluated during fixing development: the fix work should reproduce it first, then fix it."
+    ]
+  },
+  "remediation": "Word the claim as 'named by a theorem', or classify by statement content.",
+  "status": "open"
+}
